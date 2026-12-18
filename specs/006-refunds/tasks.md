@@ -28,7 +28,7 @@ Every task ends with lint, typecheck, unit and e2e tests passing and one Convent
 
 ## Phase 5: User Story 3 — retries never refund twice (P1)
 
-- [ ] T011 [US3] e2e in `test/refunds.e2e-spec.ts`: same key replayed (sequential ×10 and concurrent ×10, SC-005), same key with another amount (`422 IDEMPOTENCY_KEY_MISMATCH`), the same key on another payment (`422`), the refund-row guard after the idempotency record is removed (same refund), a `202` replayed as `202`, missing key (`400 IDEMPOTENCY_KEY_REQUIRED`), provider repeat returns the recorded refund (one provider operation per refund).
+- [X] T011 [US3] e2e in `test/refunds.e2e-spec.ts`: same key replayed (sequential ×10 and concurrent ×10, SC-005), same key with another amount (`422 IDEMPOTENCY_KEY_MISMATCH`), the same key on another payment (`422`), the refund-row guard after the idempotency record is removed (same refund), a `202` replayed as `202`, missing key (`400 IDEMPOTENCY_KEY_REQUIRED`), provider repeat returns the recorded refund (one provider operation per refund).
 
 ## Phase 6: User Story 4 — declines, outages and timeouts (P1)
 

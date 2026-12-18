@@ -2,6 +2,8 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { PrismaService } from '../src/infrastructure/prisma/prisma.service.js';
+import { FinishRefund } from '../src/modules/payments/application/finish-refund.js';
+import { RefundRepository } from '../src/modules/payments/domain/ports.js';
 import {
   replayRefundedAmount,
   replayStatus,
@@ -194,5 +196,155 @@ describe('Refunds (e2e, User Story 1)', () => {
         refundId: expect.any(String),
       }),
     ]);
+  });
+});
+
+describe('Refund retries never refund twice (e2e, User Story 3)', () => {
+  let app: NestExpressApplication;
+  let http: ReturnType<NestExpressApplication['getHttpServer']>;
+  let prisma: PrismaService;
+  let key: string;
+
+  beforeAll(async () => {
+    app = await createTestApp({
+      FAKE_PROVIDER_LATENCY_MS: '10',
+      PROVIDER_TIMEOUT_MS: '300',
+    });
+    http = app.getHttpServer();
+    prisma = app.get(PrismaService);
+    key = (await onboardMerchant(http)).key;
+  });
+  afterAll(() => app.close());
+
+  const providerRefunds = (paymentId: string) =>
+    prisma.fakeProviderOperation.count({
+      where: { paymentReference: paymentId, operation: 'refund' },
+    });
+
+  it('replays one key 10 times in a row and 10 times at once: one refund (SC-005)', async () => {
+    const id = await capturedPaymentId(http, key);
+    const sequentialKey = randomUUID();
+    const first = await postRefund(
+      http,
+      key,
+      id,
+      { amount: 100 },
+      sequentialKey,
+    );
+    for (let i = 0; i < 9; i += 1) {
+      const again = await postRefund(
+        http,
+        key,
+        id,
+        { amount: 100 },
+        sequentialKey,
+      );
+      expect(again.status).toBe(201);
+      expect(again.body).toEqual(first.body);
+    }
+    const concurrentKey = randomUUID();
+    const answers = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        postRefund(http, key, id, { amount: 200 }, concurrentKey),
+      ),
+    );
+    expect(new Set(answers.map((res) => res.status))).toEqual(new Set([201]));
+    expect(new Set(answers.map((res) => res.body.id)).size).toBe(1);
+    expect(await prisma.refund.count({ where: { paymentId: id } })).toBe(2);
+    expect(await providerRefunds(id)).toBe(2);
+    expect(
+      (await prisma.payment.findUniqueOrThrow({ where: { id } }))
+        .refundedAmount,
+    ).toBe(300n);
+  });
+
+  it('refuses a key reused with another amount or on another payment (422)', async () => {
+    const id = await capturedPaymentId(http, key);
+    const otherId = await capturedPaymentId(http, key);
+    const idempotencyKey = randomUUID();
+    await postRefund(http, key, id, { amount: 100 }, idempotencyKey);
+    for (const [paymentId, body] of [
+      [id, { amount: 101 }],
+      [otherId, { amount: 100 }],
+    ] as const) {
+      const res = await postRefund(http, key, paymentId, body, idempotencyKey);
+      expect(res.status).toBe(422);
+      expect(res.body.code).toBe('IDEMPOTENCY_KEY_MISMATCH');
+    }
+    expect(await prisma.refund.count({ where: { paymentId: otherId } })).toBe(
+      0,
+    );
+  });
+
+  it('keeps one refund per key even after the idempotency record is gone', async () => {
+    const id = await capturedPaymentId(http, key);
+    const idempotencyKey = randomUUID();
+    const first = await postRefund(
+      http,
+      key,
+      id,
+      { amount: 100 },
+      idempotencyKey,
+    );
+    await prisma.idempotencyRecord.deleteMany({
+      where: { key: idempotencyKey },
+    });
+    const again = await postRefund(
+      http,
+      key,
+      id,
+      { amount: 100 },
+      idempotencyKey,
+    );
+    expect(again.status).toBe(201);
+    expect(again.body.id).toBe(first.body.id);
+    expect(await prisma.refund.count({ where: { paymentId: id } })).toBe(1);
+  });
+
+  it('requires an idempotency key (400)', async () => {
+    const id = await capturedPaymentId(http, key);
+    const res = await postRefund(http, key, id, { amount: 1 }, null);
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
+  });
+
+  it('answers a timed-out refund 202, replays it as 202, and the provider keeps one refund', async () => {
+    const id = await capturedPaymentId(http, key, 'pm_test_refund_timeout');
+    const idempotencyKey = randomUUID();
+    const res = await postRefund(
+      http,
+      key,
+      id,
+      { amount: 100 },
+      idempotencyKey,
+    );
+    expect(res.status).toBe(202);
+    expect(res.body).toMatchObject({ status: 'pending', succeededAt: null });
+    const replay = await postRefund(
+      http,
+      key,
+      id,
+      { amount: 100 },
+      idempotencyKey,
+    );
+    expect(replay.status).toBe(202);
+    expect(replay.body).toEqual(res.body);
+
+    // The worker's next attempt asks the provider again with the same key.
+    await prisma.refund.update({
+      where: { id: res.body.id },
+      data: { nextAttemptAt: new Date(), lockedUntil: null, leaseToken: null },
+    });
+    const refunds = app.get(RefundRepository);
+    const finish = app.get(FinishRefund);
+    const leases = (await refunds.claimDue(100, 30_000)).filter(
+      (lease) => lease.refund.id === res.body.id,
+    );
+    expect(leases).toHaveLength(1);
+    await expect(finish.execute(leases[0])).resolves.toMatchObject({
+      status: 'succeeded',
+      attempts: 2,
+    });
+    expect(await providerRefunds(id)).toBe(1);
   });
 });
