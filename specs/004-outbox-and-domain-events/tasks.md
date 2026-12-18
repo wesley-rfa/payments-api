@@ -68,7 +68,7 @@
 ## Phase 5: User Story 3 - Payment summary (P2)
 
 - [X] T011 [US3] Implement src/modules/payment-summary/ per research R7 and contracts/openapi.yaml: the consumer `payments.summary`, the repository (the sequence-guarded upsert, and the merchant's grouped query), `GET /v1/payment-summary`, and the module wired in app.module.ts. Add the queue to `topology.ts`. Unit tests of the mapping from event to entry.
-- [ ] T012 [US3] Write test/payment-summary.e2e-spec.ts, using the isolated stack:
+- [X] T012 [US3] Write test/payment-summary.e2e-spec.ts, using the isolated stack:
   - payments in several statuses and currencies show up with the right counts and amounts (waiting until they settle, at most 5 s);
   - a capture moves a payment from `authorized` to `captured`;
   - an empty merchant gets `{ data: [] }`;

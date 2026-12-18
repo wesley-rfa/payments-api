@@ -203,7 +203,7 @@ export abstract class EventConsumer
       await new Promise<void>((resolve, reject) => {
         channel.sendToQueue(queue, message.content, options, (err: unknown) =>
           err
-            ? reject(err instanceof Error ? err : new Error(String(err)))
+            ? reject(err instanceof Error ? err : new Error('republish failed'))
             : resolve(),
         );
       });
