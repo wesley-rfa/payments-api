@@ -47,7 +47,7 @@ Every task ends with lint, typecheck, unit and e2e tests passing and one Convent
 
 - [X] T016 [P] Bruno requests `bruno/refunds/*.bru` (partial, full, too much, declined, list, get); run the collection.
 - [X] T017 Decisions in `docs/decisions.md` (reserve-call-finish without a lock during the provider call, pending amounts count as reserved, `202` and background completion, giving up after the last attempt, payment stays `captured` until fully refunded, refund as its own aggregate and events, refund tokens, provider-side guard, shared backoff, giving up only after a definite "unavailable", `202` after any failure once reserved, payment event version 1 with new enum values); README (roadmap 006, refund sequence diagram, endpoints, layout); `specs/README.md`.
-- [ ] T018 Run quickstart.md against the compose stack and the full gate; record the results; stop the stack.
+- [X] T018 Run quickstart.md against the compose stack and the full gate; record the results; stop the stack.
 
 ## Dependencies & Execution Order
 

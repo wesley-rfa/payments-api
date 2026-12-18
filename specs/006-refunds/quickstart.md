@@ -4,8 +4,9 @@ Prerequisites: the stack from the README (`docker compose up -d --build --wait`)
 
 ```bash
 refund() { # refund <paymentId> [json body]
+  local body=${2:-'{}'}
   curl -s -X POST localhost:3100/v1/payments/$1/refunds -H "authorization: Bearer $KEY" \
-    -H "idempotency-key: $(uuidgen)" -H 'content-type: application/json' -d "${2:-{\}}"
+    -H "idempotency-key: $(uuidgen)" -H 'content-type: application/json' -d "$body"
 }
 captured() { local p; p=$(pay); act $p confirm ${1:-pm_test_success} >/dev/null; act $p capture >/dev/null; echo $p; }
 ```
@@ -61,3 +62,20 @@ With the receiver of the feature 005 quickstart registered for `*`, refund a cap
 - SC-002: `test/refund-retries.e2e-spec.ts`.
 - SC-004, SC-005, SC-006: `test/refunds.e2e-spec.ts`.
 - SC-007: `test/refund-events.e2e-spec.ts`.
+
+## Results (2026-12-18)
+
+Run against `docker compose up -d --build --wait` with `REFUND_RETRY_BASE_MS=1000`, `WEBHOOK_ALLOW_HTTP=true` and
+`WEBHOOK_ALLOWED_PRIVATE_HOSTS=host.docker.internal` in `.env`, and the receiver of the feature 005 quickstart.
+
+- Step 1: `succeeded` 300, then `succeeded` 750; the payment `refunded` with `refundedAmount` 1050 and `refundedAt` set.
+- Step 2: `REFUND_EXCEEDS_REFUNDABLE` with `details.refundableAmount` 1050; `PAYMENT_INVALID_TRANSITION` with
+  `details: { currentStatus: pending, action: refund }`.
+- Step 3: `failed` with `refund_declined`; the timeout refund answered `202` `pending`, and was `succeeded` 3 s later.
+- Step 4: the same refund id three times; one refund in the list.
+- Step 5: deliveries `refund.created`, `refund.succeeded` and `payment.refunded` all `delivered`; the summary showed a
+  `refunded` group with `refundedAmount` equal to its amount and a `captured` group with its partial refunds.
+- The API logs of the run had no errors. The first run found that the old `refund` helper sent `{\}` when no body was
+  given; the helper above is the fixed one.
+- Full gate on the branch: lint and typecheck clean, 658 unit and 428 e2e tests passing. Bruno collection: 48
+  requests, 106/106 assertions.
