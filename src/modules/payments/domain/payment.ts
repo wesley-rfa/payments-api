@@ -1,7 +1,8 @@
 import type { Currency } from './money.js';
 
 /** Feature 003 adds authorized, captured, failed, canceled and refunded. */
-export type PaymentStatus = 'pending';
+export type PaymentStatus =
+  'pending' | 'authorized' | 'captured' | 'failed' | 'canceled';
 
 export type Metadata = Record<string, string>;
 

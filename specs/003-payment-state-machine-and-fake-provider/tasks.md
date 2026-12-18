@@ -11,7 +11,7 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Extend prisma/schema.prisma and create the migration `payment_lifecycle` (`prisma migrate dev --create-only`):
+- [X] T001 Extend prisma/schema.prisma and create the migration `payment_lifecycle` (`prisma migrate dev --create-only`):
   - `PaymentStatus` gains `authorized`, `captured`, `failed`, `canceled`.
   - `Payment` gains the fields of data-model.md `Payment.paymentMethod`, `Payment.providerReference`, `Payment.failureCode`, `Payment.authorizedAt`, `Payment.capturedAt`, `Payment.failedAt`, `Payment.canceledAt`.
   - New models `PaymentEvent` (`@@map("payment_events")`, enum `PaymentEventType` → `payment_event_type`) per data-model.md `PaymentEvent.*`, index `(paymentId, id)`; and `FakeProviderOperation` (`@@map("fake_provider_operations")`) per data-model.md `FakeProviderOperation.*`.

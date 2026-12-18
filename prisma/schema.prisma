@@ -13,14 +13,15 @@ datasource db {
 
 /// A business using the API.
 model Merchant {
-  id        String    @id @default(uuid(7)) @db.Uuid
-  name      String
+  id            String         @id @default(uuid(7)) @db.Uuid
+  name          String
   /// Stored trimmed and lower-cased.
-  email     String    @unique(map: "merchants_email_key")
-  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
-  apiKeys   ApiKey[]
-  payments  Payment[]
+  email         String         @unique(map: "merchants_email_key")
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+  apiKeys       ApiKey[]
+  payments      Payment[]
+  paymentEvents PaymentEvent[]
 
   @@map("merchants")
 }
@@ -45,30 +46,94 @@ model ApiKey {
 /// Payment lifecycle. Feature 003 adds the other states.
 enum PaymentStatus {
   pending
+  authorized
+  captured
+  failed
+  canceled
 
   @@map("payment_status")
 }
 
+enum PaymentEventType {
+  created
+  authorized
+  failed
+  captured
+  canceled
+
+  @@map("payment_event_type")
+}
+
 /// Money a merchant wants to collect. Amounts are integer minor units (1050 = 10.50).
 model Payment {
-  id             String        @id @default(uuid(7)) @db.Uuid
-  merchantId     String        @map("merchant_id") @db.Uuid
-  merchant       Merchant      @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  id                String         @id @default(uuid(7)) @db.Uuid
+  merchantId        String         @map("merchant_id") @db.Uuid
+  merchant          Merchant       @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  events            PaymentEvent[]
   /// CHECK 1..999999999999 in the migration.
-  amount         BigInt
+  amount            BigInt
   /// CHECK BRL, USD, EUR in the migration.
-  currency       String        @db.Char(3)
-  status         PaymentStatus @default(pending)
-  description    String?       @db.VarChar(255)
-  metadata       Json          @default("{}")
+  currency          String         @db.Char(3)
+  status            PaymentStatus  @default(pending)
+  description       String?        @db.VarChar(255)
+  metadata          Json           @default("{}")
   /// Bound to this payment forever: the same key never creates a second payment.
-  idempotencyKey String        @map("idempotency_key") @db.VarChar(255)
-  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  idempotencyKey    String         @map("idempotency_key") @db.VarChar(255)
+  /// The payment method the provider recorded for the authorization attempt.
+  paymentMethod     String?        @map("payment_method") @db.VarChar(40)
+  /// The provider's id for the authorization.
+  providerReference String?        @map("provider_reference") @db.VarChar(64)
+  /// CHECK card_declined, insufficient_funds in the migration; set only when failed.
+  failureCode       String?        @map("failure_code") @db.VarChar(40)
+  authorizedAt      DateTime?      @map("authorized_at") @db.Timestamptz(3)
+  capturedAt        DateTime?      @map("captured_at") @db.Timestamptz(3)
+  failedAt          DateTime?      @map("failed_at") @db.Timestamptz(3)
+  canceledAt        DateTime?      @map("canceled_at") @db.Timestamptz(3)
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@unique([merchantId, idempotencyKey], map: "payments_merchant_id_idempotency_key_key")
   @@index([merchantId, id])
   @@map("payments")
+}
+
+/// One entry of a payment's history: its creation or a state change. Insert-only.
+model PaymentEvent {
+  id          String           @id @default(uuid(7)) @db.Uuid
+  paymentId   String           @map("payment_id") @db.Uuid
+  payment     Payment          @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  /// Copied from the payment, so tenant filters need no join.
+  merchantId  String           @map("merchant_id") @db.Uuid
+  merchant    Merchant         @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  type        PaymentEventType
+  fromStatus  PaymentStatus?   @map("from_status")
+  toStatus    PaymentStatus    @map("to_status")
+  failureCode String?          @map("failure_code") @db.VarChar(40)
+  occurredAt  DateTime         @default(now()) @map("occurred_at") @db.Timestamptz(3)
+
+  @@index([paymentId, id])
+  @@map("payment_events")
+}
+
+/// What the simulated provider remembers about each action it performed. Owned
+/// by the fake provider module, reached through its own connection pool.
+model FakeProviderOperation {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  /// <paymentId>:authorize | :capture | :void
+  idempotencyKey   String   @unique(map: "fake_provider_operations_idempotency_key_key") @map("idempotency_key") @db.VarChar(128)
+  /// CHECK authorize, capture, void in the migration.
+  operation        String   @db.VarChar(16)
+  /// The merchant-side payment id; no FK, the provider is "external".
+  paymentReference String   @map("payment_reference") @db.Uuid
+  amount           BigInt
+  currency         String   @db.Char(3)
+  paymentMethod    String?  @map("payment_method") @db.VarChar(40)
+  /// CHECK succeeded, declined (declined only for authorize) in the migration.
+  outcome          String   @db.VarChar(16)
+  declineCode      String?  @map("decline_code") @db.VarChar(40)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("fake_provider_operations")
 }
 
 enum IdempotencyState {
