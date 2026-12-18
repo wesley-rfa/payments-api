@@ -13,6 +13,8 @@ export interface SummaryRow {
   status: SummaryStatus;
   count: number;
   amount: number;
+  /** Sum of succeeded refunds of the group's payments (feature 006). */
+  refundedAmount: number;
 }
 
 @Injectable()
@@ -56,21 +58,27 @@ export class PaymentSummaryRepository {
         status: SummaryStatus;
         count: bigint;
         amount: bigint;
+        refundedAmount: bigint;
       }[]
-    >`SELECT currency, status::text AS status, count(*) AS count, sum(amount)::bigint AS amount
+    >`SELECT currency, status::text AS status, count(*) AS count, sum(amount)::bigint AS amount,
+             sum(refunded_amount)::bigint AS "refundedAmount"
       FROM payment_summary_entries
       WHERE merchant_id = ${merchantId}::uuid
       GROUP BY currency, status
       ORDER BY currency, status`;
     return rows.map((row) => {
       // Above 2^53 minor units the total cannot be a JSON number (out of scope).
-      if (row.amount > BigInt(Number.MAX_SAFE_INTEGER))
+      if (
+        row.amount > BigInt(Number.MAX_SAFE_INTEGER) ||
+        row.refundedAmount > BigInt(Number.MAX_SAFE_INTEGER)
+      )
         throw new Error('Summary amount exceeds the safe integer range');
       return {
         currency: row.currency,
         status: row.status,
         count: Number(row.count),
         amount: Number(row.amount),
+        refundedAmount: Number(row.refundedAmount),
       };
     });
   }

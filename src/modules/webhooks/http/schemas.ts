@@ -23,7 +23,7 @@ const urlSchema = z
     return result.ok || result.reason !== 'invalid';
   });
 
-/** `["*"]` alone, or 1–5 distinct event types. */
+/** `["*"]` alone, or 1–9 distinct event types (the SQL function `webhook_event_types_valid` agrees). */
 const eventTypesSchema = z
   .array(z.enum([ALL_EVENTS, ...WEBHOOK_EVENT_TYPES]))
   .min(1)

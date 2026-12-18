@@ -18,6 +18,7 @@ interface Row {
   status: string;
   count: number;
   amount: number;
+  refundedAmount: number;
 }
 
 describe('Payment summary (e2e, feature 004)', () => {
@@ -60,11 +61,13 @@ describe('Payment summary (e2e, feature 004)', () => {
     status: string,
     count: number,
     amount: number,
+    refundedAmount = 0,
   ): Row => ({
     currency,
     status,
     count,
     amount,
+    refundedAmount,
   });
 
   it('counts payments and sums amounts by currency and status', async () => {

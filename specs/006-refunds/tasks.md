@@ -41,7 +41,7 @@ Every task ends with lint, typecheck, unit and e2e tests passing and one Convent
 
 ## Phase 8: User Story 6 — events, summary and webhooks (P2)
 
-- [ ] T015 [US6] Summary: `refunded_amount` stored per entry and `refundedAmount` per group in the summary read and view (`src/modules/payment-summary/`); webhooks: four new types in `WEBHOOK_EVENT_TYPES`, explicit list of 1 to 9 types (Zod schema and SQL function, with a test), `webhooks.dispatch` binds `refund.*` in `src/infrastructure/messaging/topology.ts`; unit tests; e2e `test/refund-events.e2e-spec.ts` in an isolated stack: `refund.created`, `refund.succeeded`, `payment.refunded` received signed by a webhook receiver and the summary showing the refunded amount (SC-007).
+- [X] T015 [US6] Summary: `refunded_amount` stored per entry and `refundedAmount` per group in the summary read and view (`src/modules/payment-summary/`); webhooks: four new types in `WEBHOOK_EVENT_TYPES`, explicit list of 1 to 9 types (Zod schema and SQL function, with a test), `webhooks.dispatch` binds `refund.*` in `src/infrastructure/messaging/topology.ts`; unit tests; e2e `test/refund-events.e2e-spec.ts` in an isolated stack: `refund.created`, `refund.succeeded`, `payment.refunded` received signed by a webhook receiver and the summary showing the refunded amount (SC-007).
 
 ## Phase 9: Polish
 
