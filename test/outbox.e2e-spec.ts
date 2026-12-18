@@ -35,7 +35,13 @@ describe('Transactional outbox (e2e, feature 004)', () => {
   beforeAll(async () => {
     stack = await startIsolatedStack('outbox');
     app = await createTestApp(
-      stack.env({ PROVIDER_TIMEOUT_MS: '300', FAKE_PROVIDER_LATENCY_MS: '10' }),
+      // No consumers: this file checks what the relay publishes, and its
+      // synthetic rows (SC-006) are not real payment events.
+      stack.env({
+        PROVIDER_TIMEOUT_MS: '300',
+        FAKE_PROVIDER_LATENCY_MS: '10',
+        EVENT_CONSUMERS_ENABLED: 'false',
+      }),
     );
     http = app.getHttpServer();
     prisma = app.get(PrismaService);

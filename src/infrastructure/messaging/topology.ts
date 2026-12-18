@@ -18,7 +18,14 @@ export const deadLetterQueue = (consumer: string) => `${consumer}.dlq`;
  * it on each new channel, so an event is never published before the queues
  * that must receive it exist (research R5, review finding H2).
  */
-export const CONSUMERS: readonly ConsumerTopology[] = [];
+export const PAYMENT_SUMMARY_TOPOLOGY: ConsumerTopology = {
+  name: 'payments.summary',
+  patterns: ['payment.*'],
+};
+
+export const CONSUMERS: readonly ConsumerTopology[] = [
+  PAYMENT_SUMMARY_TOPOLOGY,
+];
 
 /** Declares the exchange and every consumer's queues and bindings (idempotent). */
 export async function assertTopology(

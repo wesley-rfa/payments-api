@@ -8,6 +8,7 @@ import { PrismaModule } from './infrastructure/prisma/prisma.module.js';
 import { RabbitMqModule } from './infrastructure/rabbitmq/rabbitmq.module.js';
 import { RedisModule } from './infrastructure/redis/redis.module.js';
 import { MerchantsModule } from './modules/merchants/merchants.module.js';
+import { PaymentSummaryModule } from './modules/payment-summary/payment-summary.module.js';
 import { PaymentsModule } from './modules/payments/payments.module.js';
 import { AuthModule } from './shared/auth/auth.module.js';
 import { ErrorsModule } from './shared/errors/errors.module.js';
@@ -29,6 +30,8 @@ import { AppLoggerModule } from './shared/logging/logger.module.js';
     PaymentsModule,
     // Publishes recorded domain events to RabbitMQ (feature 004).
     OutboxModule,
+    // First event consumer: the per-merchant payment summary.
+    PaymentSummaryModule,
     // Global guards: authentication, then per-key rate limiting.
     AuthModule.forRoot({ imports: [MerchantsModule] }),
     // Global interceptor for handlers marked @Idempotent().

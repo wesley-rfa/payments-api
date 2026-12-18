@@ -145,14 +145,13 @@ describe('EventConsumer', () => {
 
   it('does not subscribe when consumers are disabled', () => {
     const channel = new FakeChannel();
-    const connection = {
-      onConnected: vi.fn(),
-    } as unknown as RabbitMqConnection;
+    const onConnected = vi.fn();
+    const connection = { onConnected } as unknown as RabbitMqConnection;
     const consumer = new TestConsumer({} as PrismaService, connection, {
       get: () => false,
     } as unknown as AppConfigService);
     consumer.onApplicationBootstrap();
-    expect(connection.onConnected).not.toHaveBeenCalled();
+    expect(onConnected).not.toHaveBeenCalled();
     expect(channel.consume).not.toHaveBeenCalled();
   });
 
