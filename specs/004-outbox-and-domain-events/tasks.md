@@ -43,7 +43,7 @@
   - logs of published and failed counts with event ids and correlation ids.
 
   Unit tests of the round's bookkeeping with a fake publisher and repository.
-- [ ] T008 [US1] Write test/support/event-tap.ts and test/outbox.e2e-spec.ts, using the isolated stack:
+- [X] T008 [US1] Write test/support/event-tap.ts and test/outbox.e2e-spec.ts, using the isolated stack:
   - create, confirm and capture publish `payment.created`, `.authorized` and `.captured` with sequences 1–3, `messageId` = event id, `correlationId` = the request's `X-Request-Id`, persistent, and the envelope fields;
   - every history entry in the file's database has exactly one outbox row with the same type and sequence; invalid-transition `409`s and outage `503`s add none; a reconciliation (decision 045) adds exactly one (SC-001);
   - publish latency at p95 is under 2 s over 50 changes (SC-003);
