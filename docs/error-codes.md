@@ -101,6 +101,24 @@ and never translated; `title`, `detail` and field `message`s follow the `Accept-
 - **Title (en):** API key revoked
 - **When:** A merchant tries to rotate a key that is already revoked.
 
+## IDEMPOTENCY_KEY_REQUIRED
+
+- **Status:** 400
+- **Title (en):** Idempotency key required
+- **When:** A payment is created without an `Idempotency-Key` header.
+
+## IDEMPOTENCY_KEY_MISMATCH
+
+- **Status:** 422
+- **Title (en):** Idempotency key reused
+- **When:** An idempotency key is reused with a different request: another endpoint, or another body. For payments, also when the key already created a payment with different values, at any time.
+
+## IDEMPOTENCY_KEY_IN_PROGRESS
+
+- **Status:** 409
+- **Title (en):** Request in progress
+- **When:** A request with the same idempotency key is still running after this one waited 10 seconds for it. Comes with `Retry-After`.
+
 ## PAYLOAD_TOO_LARGE
 
 - **Status:** 413

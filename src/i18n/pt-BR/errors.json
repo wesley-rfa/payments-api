@@ -43,6 +43,18 @@
     "title": "Chave de API revogada",
     "detail": "Esta chave de API foi revogada e não pode mais ser rotacionada."
   },
+  "IDEMPOTENCY_KEY_REQUIRED": {
+    "title": "Chave de idempotência obrigatória",
+    "detail": "Esta requisição precisa do cabeçalho Idempotency-Key, para que uma nova tentativa nunca a execute duas vezes."
+  },
+  "IDEMPOTENCY_KEY_MISMATCH": {
+    "title": "Chave de idempotência reutilizada",
+    "detail": "Esta chave de idempotência já foi usada em outra requisição. Use uma chave nova para uma requisição nova."
+  },
+  "IDEMPOTENCY_KEY_IN_PROGRESS": {
+    "title": "Requisição em andamento",
+    "detail": "Uma requisição com esta chave de idempotência ainda está sendo processada. Tente de novo em instantes para receber o resultado."
+  },
   "PAYLOAD_TOO_LARGE": {
     "title": "Corpo da requisição muito grande",
     "detail": "O corpo da requisição excede o limite de {limitKb} KB."
