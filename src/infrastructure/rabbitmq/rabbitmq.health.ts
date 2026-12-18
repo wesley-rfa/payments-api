@@ -9,13 +9,23 @@ export class RabbitMqHealthIndicator {
     private readonly connection: RabbitMqConnection,
   ) {}
 
-  /** Up while the connection is open; amqplib reports a lost connection as soon as it notices. */
+  /**
+   * Down when disconnected, or when the broker does not open a channel within
+   * the timeout: a frozen broker keeps the TCP connection open, so the
+   * connection state alone would report it up until heartbeats expire.
+   */
   isHealthy(key = 'broker') {
     return this.health
       .check(key)
-      .attempt(() => {
+      .attempt(async () => {
         if (!this.connection.isConnected())
           throw new Error('Broker is not connected');
+        const opening = this.connection.channelModel.createChannel();
+        // Close the channel whenever it opens, even after the check timed out.
+        opening.then((channel) => channel.close()).catch(() => undefined);
+        await opening.catch(() => {
+          throw new Error('Broker is unreachable');
+        });
       })
       .withTimeout('1s');
   }
