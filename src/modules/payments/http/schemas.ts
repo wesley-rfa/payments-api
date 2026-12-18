@@ -10,6 +10,7 @@ export const MAX_METADATA_VALUE_LENGTH = 500;
  * No control characters (U+0000–U+001F, U+007F): PostgreSQL cannot store
  * U+0000 in text or JSONB, and the others have no place in these fields.
  */
+// oxlint-disable-next-line no-control-regex -- matching control characters is the point
 const NO_CONTROL_CHARACTERS = /^[^\u0000-\u001F\u007F]*$/;
 
 const text = (min: number, max: number) =>
