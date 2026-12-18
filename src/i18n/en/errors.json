@@ -59,6 +59,18 @@
     "title": "Invalid payment transition",
     "detail": "A payment in status {currentStatus} does not allow the action {action}."
   },
+  "WEBHOOK_URL_NOT_ALLOWED": {
+    "title": "Webhook URL not allowed",
+    "detail": "The webhook URL cannot be used: {reason}. Use a public HTTPS URL."
+  },
+  "WEBHOOK_ENDPOINT_LIMIT": {
+    "title": "Too many webhook endpoints",
+    "detail": "A merchant can have at most {limit} webhook endpoints. Delete one before adding another."
+  },
+  "WEBHOOK_DELIVERY_NOT_RETRYABLE": {
+    "title": "Delivery still in progress",
+    "detail": "This delivery is still being attempted. Only delivered or dead deliveries can be sent again."
+  },
   "PROVIDER_UNAVAILABLE": {
     "title": "Payment provider unavailable",
     "detail": "The payment provider did not answer. The payment was not changed; try again in a moment."

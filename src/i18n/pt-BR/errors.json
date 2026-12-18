@@ -59,6 +59,18 @@
     "title": "Transição de pagamento inválida",
     "detail": "Um pagamento com status {currentStatus} não permite a ação {action}."
   },
+  "WEBHOOK_URL_NOT_ALLOWED": {
+    "title": "URL de webhook não permitida",
+    "detail": "A URL do webhook não pode ser usada: {reason}. Use uma URL HTTPS pública."
+  },
+  "WEBHOOK_ENDPOINT_LIMIT": {
+    "title": "Endpoints de webhook demais",
+    "detail": "Um lojista pode ter no máximo {limit} endpoints de webhook. Exclua um antes de adicionar outro."
+  },
+  "WEBHOOK_DELIVERY_NOT_RETRYABLE": {
+    "title": "Entrega ainda em andamento",
+    "detail": "Esta entrega ainda está sendo tentada. Só entregas concluídas ou mortas podem ser reenviadas."
+  },
   "PROVIDER_UNAVAILABLE": {
     "title": "Provedor de pagamento indisponível",
     "detail": "O provedor de pagamento não respondeu. O pagamento não foi alterado; tente de novo em instantes."

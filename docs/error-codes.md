@@ -125,6 +125,24 @@ and never translated; `title`, `detail` and field `message`s follow the `Accept-
 - **Title (en):** Invalid payment transition
 - **When:** The action (`confirm`, `capture`, `cancel`) is not allowed from the payment's current status. The detail names both. Nothing changes.
 
+## WEBHOOK_URL_NOT_ALLOWED
+
+- **Status:** 422
+- **Title (en):** Webhook URL not allowed
+- **When:** A webhook endpoint URL is not HTTPS, or points to a loopback, private, link-local or reserved address (feature 005). The detail says which. Nothing is registered or changed.
+
+## WEBHOOK_ENDPOINT_LIMIT
+
+- **Status:** 409
+- **Title (en):** Too many webhook endpoints
+- **When:** The merchant already has the maximum number of webhook endpoints (10).
+
+## WEBHOOK_DELIVERY_NOT_RETRYABLE
+
+- **Status:** 409
+- **Title (en):** Delivery still in progress
+- **When:** A merchant asks to resend a webhook delivery that is still pending. Only delivered or dead deliveries can be sent again.
+
 ## PROVIDER_UNAVAILABLE
 
 - **Status:** 503
