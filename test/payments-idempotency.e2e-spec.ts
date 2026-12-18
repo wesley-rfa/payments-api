@@ -77,6 +77,11 @@ describe('Payment idempotency (e2e, User Story 2)', () => {
 
     expect(other.status).toBe(422);
     expect(other.body.code).toBe('IDEMPOTENCY_KEY_MISMATCH');
+    // The 422 left the record intact: the original request still replays.
+    const again = await postPayment(http, key, PAYMENT_BODY, k);
+    expect(again.status).toBe(201);
+    expect(again.headers['idempotent-replayed']).toBe('true');
+    expect(again.text).toBe(first.text);
     const stored = await prisma.payment.findUniqueOrThrow({
       where: { id: first.body.id as string },
     });
@@ -197,11 +202,21 @@ describe('Payment idempotency (e2e, User Story 2)', () => {
     const statuses = responses.map((r) => r.status).sort((a, b) => a - b);
     expect(statuses).toEqual([201, ...Array(9).fill(422)]);
     expect(await paymentsWithKey(k)).toBe(1);
+    const winner = responses.find((r) => r.status === 201)!;
+    const replay = await postPayment(
+      http,
+      key,
+      { ...PAYMENT_BODY, amount: winner.body.amount as number },
+      k,
+    );
+    expect(replay.headers['idempotent-replayed']).toBe('true');
+    expect(replay.text).toBe(winner.text);
   });
 
-  // SC-005 itself (p95 < 50 ms) is measured against the compose stack (T020):
-  // here other test files share the CPU, so only the median is a stable guard.
-  it('replays quickly (median under 50 ms)', async () => {
+  // SC-005 itself (p95 < 50 ms) is measured against the compose stack (T020).
+  // Here other test files share the CPU, so this is only a smoke bound that
+  // catches a replay doing real work again (a 10 s wait, a handler run).
+  it('replays without doing the work again (median under 250 ms)', async () => {
     const k = randomUUID();
     await postPayment(http, key, PAYMENT_BODY, k);
     const times: number[] = [];
@@ -212,6 +227,6 @@ describe('Payment idempotency (e2e, User Story 2)', () => {
       expect(res.status).toBe(201);
     }
     times.sort((a, b) => a - b);
-    expect(times[times.length / 2]).toBeLessThan(50);
+    expect(times[times.length / 2]).toBeLessThan(250);
   });
 });

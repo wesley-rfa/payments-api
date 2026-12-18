@@ -109,6 +109,16 @@ describe('Payments (e2e)', () => {
         { ...PAYMENT_BODY, metadata: { k: 'a\u0000' } },
         'body.metadata.k',
       ],
+      [
+        'lone surrogate in metadata value',
+        '{"amount":1050,"currency":"BRL","metadata":{"k":"\\ud800"}}',
+        'body.metadata.k',
+      ],
+      [
+        'lone surrogate in description',
+        '{"amount":1050,"currency":"BRL","description":"a\\udc00"}',
+        'body.description',
+      ],
       ['unknown field', { ...PAYMENT_BODY, customer: 'x' }, 'body'],
     ];
 

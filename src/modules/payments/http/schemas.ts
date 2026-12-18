@@ -13,8 +13,18 @@ export const MAX_METADATA_VALUE_LENGTH = 500;
 // oxlint-disable-next-line no-control-regex -- matching control characters is the point
 const NO_CONTROL_CHARACTERS = /^[^\u0000-\u001F\u007F]*$/;
 
+/**
+ * Also rejects lone UTF-16 surrogates (`"\ud800"` in JSON): PostgreSQL refuses
+ * them in JSONB and replaces them in TEXT, so they would end in a 500 or in a
+ * stored value that differs from the request.
+ */
 const text = (min: number, max: number) =>
-  z.string().min(min).max(max).regex(NO_CONTROL_CHARACTERS);
+  z
+    .string()
+    .min(min)
+    .max(max)
+    .regex(NO_CONTROL_CHARACTERS)
+    .refine((value) => value.isWellFormed());
 
 const isObject = (value: unknown): value is object =>
   typeof value === 'object' && value !== null && !Array.isArray(value);

@@ -13,7 +13,7 @@ describe('createPaymentSchema', () => {
     expect(
       parse({
         ...valid,
-        description: 'Order 1001 — café',
+        description: 'Order 1001 — café 😀',
         metadata: { orderId: '1001', note: '' },
       }).success,
     ).toBe(true);
@@ -37,6 +37,9 @@ describe('createPaymentSchema', () => {
     [{ ...valid, metadata: { 'a\u0000': 'v' } }, 'metadata'],
     [{ ...valid, metadata: { k: 'a\u0000' } }, 'metadata.k'],
     [{ ...valid, metadata: ['x'] }, 'metadata'],
+    [{ ...valid, description: 'a\ud800' }, 'description'],
+    [{ ...valid, metadata: { k: '\udc00' } }, 'metadata.k'],
+    [{ ...valid, metadata: { '\ud800': 'v' } }, 'metadata'],
     [{ ...valid, extra: true }, ''],
   ])('rejects %j at %j', (body, path) => {
     expect(paths(body)[0]?.startsWith(path)).toBe(true);

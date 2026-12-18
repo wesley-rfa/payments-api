@@ -294,6 +294,7 @@ One entry per relevant decision: context, decision, alternatives, consequence. N
   - Unexpected errors (a lost connection, a timeout after the database already committed) may have saved something. The key stays locked and goes stale after 60 seconds.
   - If storing the result fails, the client still gets its answer and a warning is logged.
 - **Consequence:** The stored result always belongs to the request that is really running.
+- **Limit:** a replay goes back through Nest, which sends it with the route's fixed `@HttpCode`. Every idempotent route has a fixed status, so the stored status always matches. A future handler that chooses its status at runtime would need another way to send replays.
 
 ## 032 — A payment's key is bound to it forever
 
@@ -312,6 +313,8 @@ One entry per relevant decision: context, decision, alternatives, consequence. N
   - The canonical JSON is written straight to a string. Building a new object would silently drop a `__proto__` key and hide a difference.
   - Only 2xx results are stored, as text (`TEXT`, not `JSONB`, which reorders keys), so a replay is byte-identical to the original.
   - A response with a new API key is stored with `key: null`. A replay therefore never shows the secret again.
+- **Two comparisons:** while the 24-hour record exists, "the same request" means the same body, field for field: omitting `metadata` and sending `"metadata": {}` are different requests (`422`). After the record expires, only the payment row is left, so the comparison uses its stored fields, where an omitted field and its default are equal. Either way no second payment is created; only the answer to such an edge-case retry can change from `422` to `201`.
+- **Text must be valid Unicode:** strings with an unpaired UTF-16 surrogate (`"\ud800"`) are rejected with `400`. PostgreSQL refuses them in JSONB (a `500` that would keep the key locked) and replaces them in TEXT (the stored payment would no longer match the request).
 - **Constitution deviation:** principle IV says retries get "the original result", and principle VI says only hashes of keys are stored. A replay of a key creation cannot satisfy both, so VI wins. Open question 10 asks whether the platform should keep the secret encrypted for a short time instead.
 - **Consequence:** Replays answer in about 4 ms at p95 on the local compose stack (SC-005 target: 50 ms).
 

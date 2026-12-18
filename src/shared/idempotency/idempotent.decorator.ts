@@ -16,7 +16,13 @@ export interface IdempotentOptions {
   stored?: (body: unknown) => unknown;
 }
 
-/** Makes a write handler idempotent through the `Idempotency-Key` header. */
+/**
+ * Makes a write handler idempotent through the `Idempotency-Key` header.
+ *
+ * Only for handlers with a fixed status (`@HttpCode`): Nest sends a replay with
+ * the route's status, not the stored one, so a handler that picks its status at
+ * runtime would replay the wrong one.
+ */
 export const Idempotent = (options: IdempotentOptions = {}) =>
   SetMetadata(IDEMPOTENT, options);
 
