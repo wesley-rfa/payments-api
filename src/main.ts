@@ -4,6 +4,7 @@ import { Logger } from 'nestjs-pino';
 import { APP_OPTIONS, configureApp } from './app.setup.js';
 import { AppConfigService } from './config/app-config.service.js';
 import { ConfigValidationError } from './config/env.schema.js';
+import { installShutdown } from './shutdown.js';
 
 async function bootstrap(): Promise<void> {
   // AppModule is imported here, not at the top: ConfigModule validates the
@@ -19,7 +20,9 @@ async function bootstrap(): Promise<void> {
   app.useLogger(app.get(Logger));
   configureApp(app);
 
-  await app.listen(app.get(AppConfigService).get('PORT'), '0.0.0.0');
+  const config = app.get(AppConfigService);
+  installShutdown(app, config.get('SHUTDOWN_TIMEOUT_MS'));
+  await app.listen(config.get('PORT'), '0.0.0.0');
 }
 
 try {
