@@ -1,0 +1,54 @@
+{
+  "BAD_REQUEST": {
+    "title": "Requisição inválida",
+    "detail": "Não foi possível processar a requisição."
+  },
+  "VALIDATION_FAILED": {
+    "title": "Falha de validação",
+    "detail": "Um ou mais campos são inválidos. Veja a lista de erros para detalhes."
+  },
+  "MALFORMED_REQUEST": {
+    "title": "Requisição malformada",
+    "detail": "O corpo da requisição não é um JSON válido."
+  },
+  "UNAUTHORIZED": {
+    "title": "Não autorizado",
+    "detail": "Credenciais válidas são necessárias para acessar este recurso."
+  },
+  "FORBIDDEN": {
+    "title": "Proibido",
+    "detail": "Você não tem permissão para realizar esta ação."
+  },
+  "ROUTE_NOT_FOUND": {
+    "title": "Rota não encontrada",
+    "detail": "Nenhuma rota corresponde a {method} {path}."
+  },
+  "RESOURCE_NOT_FOUND": {
+    "title": "Recurso não encontrado",
+    "detail": "O recurso solicitado não existe."
+  },
+  "CONFLICT": {
+    "title": "Conflito",
+    "detail": "A requisição conflita com o estado atual do recurso."
+  },
+  "PAYLOAD_TOO_LARGE": {
+    "title": "Corpo da requisição muito grande",
+    "detail": "O corpo da requisição excede o limite de {limitKb} KB."
+  },
+  "UNSUPPORTED_MEDIA_TYPE": {
+    "title": "Tipo de mídia não suportado",
+    "detail": "O tipo de conteúdo da requisição não é suportado."
+  },
+  "TOO_MANY_REQUESTS": {
+    "title": "Requisições demais",
+    "detail": "Muitas requisições. Tente novamente mais tarde."
+  },
+  "INTERNAL_ERROR": {
+    "title": "Erro interno",
+    "detail": "Ocorreu um erro inesperado. Informe o id da requisição {requestId} ao reportá-lo."
+  },
+  "SERVICE_UNAVAILABLE": {
+    "title": "Serviço indisponível",
+    "detail": "O serviço está temporariamente indisponível. Tente novamente mais tarde."
+  }
+}

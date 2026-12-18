@@ -1,0 +1,21 @@
+meta {
+  name: Unknown route (404 ROUTE_NOT_FOUND)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/v1/does-not-exist
+  body: none
+  auth: none
+}
+
+headers {
+  X-Request-Id: bruno-route-not-found
+}
+
+assert {
+  res.status: eq 404
+  res.body.code: eq ROUTE_NOT_FOUND
+  res.body.requestId: eq bruno-route-not-found
+}

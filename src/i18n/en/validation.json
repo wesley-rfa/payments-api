@@ -1,0 +1,39 @@
+{
+  "invalid_type": "must be of type {expected}",
+  "too_small": {
+    "string": {
+      "one": "must have at least {count} character",
+      "other": "must have at least {count} characters"
+    },
+    "number": "must be at least {minimum}",
+    "array": {
+      "one": "must have at least {count} item",
+      "other": "must have at least {count} items"
+    },
+    "number_exclusive": "must be greater than {minimum}"
+  },
+  "too_big": {
+    "string": {
+      "one": "must have at most {count} character",
+      "other": "must have at most {count} characters"
+    },
+    "number": "must be at most {maximum}",
+    "array": {
+      "one": "must have at most {count} item",
+      "other": "must have at most {count} items"
+    },
+    "number_exclusive": "must be less than {maximum}"
+  },
+  "invalid_format": {
+    "email": "must be a valid email address",
+    "url": "must be a valid URL",
+    "uuid": "must be a valid UUID",
+    "regex": "has an invalid format",
+    "datetime": "must be a valid ISO 8601 date-time"
+  },
+  "invalid_value": "has a value that is not allowed",
+  "unrecognized_keys": "is not an allowed field",
+  "not_multiple_of": "must be a multiple of {divisor}",
+  "invalid_union": "does not match any allowed shape",
+  "custom": "is invalid"
+}

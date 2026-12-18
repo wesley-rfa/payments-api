@@ -1,0 +1,5 @@
+# Lint and format the staged files, then type-check and run the unit tests.
+# The e2e suite needs Docker and runs in CI.
+npx lint-staged
+npm run typecheck
+npm test

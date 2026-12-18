@@ -1,0 +1,21 @@
+meta {
+  name: Readiness
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/health/ready
+  body: none
+  auth: none
+}
+
+assert {
+  res.status: eq 200
+  res.body.status: eq ok
+}
+
+docs {
+  200 when the database, cache and broker answer; 503 with the failing dependency under `error`
+  while one is down, or `status: shutting_down` during a graceful shutdown.
+}

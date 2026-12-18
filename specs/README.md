@@ -4,7 +4,7 @@ One folder per feature, created by `/speckit-specify` (`specs/NNN-name/` with `s
 
 | # | Feature | Status |
 |---|---|---|
-| 000 | project-foundation | planned |
+| 000 | project-foundation | done |
 | 001 | merchants-and-api-keys | planned |
 | 002 | create-payment-with-idempotency | planned |
 | 003 | payment-state-machine-and-fake-provider | planned |

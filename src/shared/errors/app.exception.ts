@@ -1,0 +1,21 @@
+import { HttpException } from '@nestjs/common';
+import { type ErrorCode, statusOf } from './error-codes.js';
+
+/** Values interpolated into the translated `detail` of an error code. */
+export type ErrorParams = Record<string, string | number>;
+
+/**
+ * The exception application code throws. It carries a catalog code and the
+ * parameters for its message; the Problem Details filter turns it into the
+ * response in the client's language.
+ */
+export class AppException extends HttpException {
+  constructor(
+    readonly code: ErrorCode,
+    readonly params: ErrorParams = {},
+    options?: { cause?: unknown },
+  ) {
+    super(code, statusOf(code), options);
+    this.name = 'AppException';
+  }
+}

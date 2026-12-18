@@ -1,0 +1,158 @@
+openapi: 3.1.0
+info:
+  title: payments-api — foundation contract
+  version: 0.1.0
+  description: |
+    Operational endpoints, the shared error contract, and non-production diagnostic endpoints
+    introduced by feature 000. Every response carries `X-Request-Id`; error responses use
+    `application/problem+json`. `Accept-Language` selects `en` (default) or `pt-BR`.
+servers:
+  - url: http://localhost:3100
+paths:
+  /health/live:
+    get:
+      summary: Liveness check (never touches dependencies)
+      responses:
+        '200':
+          description: Process is alive
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, const: ok }
+  /health/ready:
+    get:
+      summary: Readiness check (database, cache, broker)
+      responses:
+        '200':
+          description: All dependencies reachable
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthReport' }
+        '503':
+          description: At least one dependency unreachable, or the service is shutting down
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthReport' }
+  /v1/diagnostics/validation:
+    post:
+      summary: Echo a validated payload (non-production only; 404 in production)
+      parameters:
+        - $ref: '#/components/parameters/AcceptLanguage'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, amount]
+              additionalProperties: false
+              properties:
+                name: { type: string, minLength: 2, maxLength: 100 }
+                amount: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Payload is valid; echoed back
+        '400':
+          description: VALIDATION_FAILED or MALFORMED_REQUEST
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            Content-Language: { $ref: '#/components/headers/ContentLanguage' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '413':
+          description: PAYLOAD_TOO_LARGE
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            Content-Language: { $ref: '#/components/headers/ContentLanguage' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /v1/diagnostics/slow:
+    get:
+      summary: Respond after a delay, to exercise graceful shutdown (non-production only)
+      parameters:
+        - name: ms
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0, maximum: 5000, default: 1000 }
+        - name: touchDependencies
+          in: query
+          required: false
+          description: After the delay, run a trivial query on the database, cache and broker
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: Completed after the delay
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  waitedMs: { type: integer }
+  /v1/diagnostics/failure:
+    get:
+      summary: Throw an unexpected error, to exercise INTERNAL_ERROR (non-production only)
+      responses:
+        '500':
+          description: INTERNAL_ERROR
+          headers:
+            X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+            Content-Language: { $ref: '#/components/headers/ContentLanguage' }
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+components:
+  # Every response (success or error) carries X-Request-Id; responses that contain translated
+  # text also carry Content-Language and Vary: Accept-Language. Problem responses below
+  # reference these headers.
+  headers:
+    ContentLanguage:
+      description: Locale used for translated text (en or pt-BR)
+      schema: { type: string, enum: [en, pt-BR] }
+    XRequestId:
+      description: Request identifier; a client value matching ^[A-Za-z0-9._-]{1,128}$ is echoed, otherwise a UUID is generated
+      schema: { type: string }
+  parameters:
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      required: false
+      schema: { type: string, examples: ['pt-BR', 'en', 'fr;q=0.9, pt-BR;q=0.8'] }
+  schemas:
+    ProblemDetails:
+      type: object
+      required: [type, title, status, detail, instance, code, requestId]
+      properties:
+        type: { type: string, format: uri }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]*$'
+          examples: [ROUTE_NOT_FOUND, VALIDATION_FAILED, MALFORMED_REQUEST, PAYLOAD_TOO_LARGE, INTERNAL_ERROR]
+        requestId: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [path, code, message]
+            properties:
+              path: { type: string, examples: [body.amount] }
+              code: { type: string, examples: [too_small] }
+              message: { type: string }
+    HealthReport:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [ok, error, shutting_down] }
+        info: { type: object, additionalProperties: true }
+        error: { type: object, additionalProperties: true }
+        details: { type: object, additionalProperties: true }

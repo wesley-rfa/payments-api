@@ -1,0 +1,13 @@
+// Database schema. Models arrive with feature 001; this feature only wires the
+// client and the migration pipeline.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+  runtime      = "nodejs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
