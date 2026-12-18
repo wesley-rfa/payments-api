@@ -52,7 +52,7 @@ One entry per relevant decision: context, decision, alternatives, consequence. N
 - **Decision:**
   - Hooks with husky + lint-staged + commitlint. `pre-commit`: lint-staged, typecheck, unit tests. `commit-msg`: Conventional Commits. E2E tests stay out of the hook (need Docker, slow) and run in CI and before each agent commit.
   - i18n with `@nestjs/i18n` (first-party, see 009), `en` default + `pt-BR`, via `Accept-Language`.
-  - Errors follow RFC 9457 Problem Details with a stable English `code`; only the human `detail` is translated.
+  - Errors follow RFC 9457 Problem Details with a stable English `code`; only the human-readable fields (`title`, `detail`, field messages) are translated.
 - **Alternatives:** simple-git-hooks / lefthook; translating error codes (bad: breaks client integrations).
 - **Consequence:** Clients integrate on `code`, never on translated text.
 
