@@ -20,7 +20,7 @@
   - Add the settings of data-model.md "Settings" to src/config/env.schema.ts (with a `booleanString(defaultValue)` helper) and .env.example, with unit tests.
   - `testEnv()` in test/support/create-test-app.ts sets `OUTBOX_RELAY_ENABLED=false` and `EVENT_CONSUMERS_ENABLED=false`, and so does every `spawnApp` env in existing tests.
   - Write test/support/isolated-stack.ts per research R9: a migrated database on the shared PostgreSQL container and a RabbitMQ container, plus the env with fast settings.
-- [ ] T003 [P] Request context: src/shared/context/request-context.ts (AsyncLocalStorage holding the request id, `currentRequestId()`), with the request-id middleware running `next()` inside it; unit tests.
+- [X] T003 [P] Request context: src/shared/context/request-context.ts (AsyncLocalStorage holding the request id, `currentRequestId()`), with the request-id middleware running `next()` inside it; unit tests.
 
 ## Phase 2: Foundational
 
