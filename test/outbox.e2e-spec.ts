@@ -109,12 +109,17 @@ describe('Transactional outbox (e2e, feature 004)', () => {
     expect(messages[2]!.body).toMatchObject({
       data: { payment: { status: 'captured', capturedAt: expect.any(String) } },
     });
-    const rows = await prisma.outboxEvent.findMany({
-      where: { aggregateId: id },
+    // The relay marks rows after the broker's confirm, which can come a moment
+    // after the copy reached the queue.
+    await waitFor(async () => {
+      const rows = await prisma.outboxEvent.findMany({
+        where: { aggregateId: id },
+      });
+      expect(rows).toHaveLength(3);
+      expect(
+        rows.every((r) => r.publishedAt !== null && r.lockedUntil === null),
+      ).toBe(true);
     });
-    expect(
-      rows.every((r) => r.publishedAt !== null && r.lockedUntil === null),
-    ).toBe(true);
   });
 
   it('records no event for a request that changes nothing (409 and 503)', async () => {
