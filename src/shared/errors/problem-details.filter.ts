@@ -9,7 +9,7 @@ import {
 import { I18nService } from '@nestjs/i18n';
 import type { Request, Response } from 'express';
 import { AppConfigService } from '../../config/app-config.service.js';
-import { DEFAULT_LOCALE } from '../i18n/app-i18n.module.js';
+import { catalogLocale, DEFAULT_LOCALE } from '../i18n/app-i18n.module.js';
 import {
   REQUEST_ID_HEADER,
   type RequestWithId,
@@ -115,7 +115,7 @@ export class ProblemDetailsFilter implements ExceptionFilter {
 
     const locale = resolveLocale(
       req.headers['accept-language'],
-      (tag) => this.i18n.matchLocale(tag),
+      (tag) => catalogLocale(this.i18n.matchLocale(tag)),
       DEFAULT_LOCALE,
     );
     const instance = (req.originalUrl ?? req.url).split('?')[0] ?? '/';
