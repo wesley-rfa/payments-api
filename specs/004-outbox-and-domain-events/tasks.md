@@ -102,7 +102,7 @@
   - retention and the shutdown budget.
 
   Update the README (roadmap 004, an event-flow sequence diagram, the summary endpoint, DLQ redrive, layout) and specs/README.md.
-- [ ] T017 Run quickstart.md against the compose stack and the full gate; record the results in quickstart.md; stop the stack.
+- [X] T017 Run quickstart.md against the compose stack and the full gate; record the results in quickstart.md; stop the stack.
 
 ---
 
