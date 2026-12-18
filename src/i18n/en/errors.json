@@ -31,6 +31,18 @@
     "title": "Conflict",
     "detail": "The request conflicts with the current state of the resource."
   },
+  "MERCHANT_EMAIL_TAKEN": {
+    "title": "Email already in use",
+    "detail": "A merchant with this email already exists."
+  },
+  "LAST_ACTIVE_KEY": {
+    "title": "Last active key",
+    "detail": "This is the merchant's only active API key. Create another key before revoking it."
+  },
+  "API_KEY_REVOKED": {
+    "title": "API key revoked",
+    "detail": "This API key has been revoked and can no longer be rotated."
+  },
   "PAYLOAD_TOO_LARGE": {
     "title": "Payload too large",
     "detail": "The request body exceeds the limit of {limitKb} KB."

@@ -153,3 +153,102 @@ One entry per relevant decision: context, decision, alternatives, consequence. N
   - **VI (security):** helmet, body limit, safe env errors and log redaction are done. Per-key rate limiting and tenant isolation tests start in 001, with the first merchant data.
   - **VII (observability):** structured logs, request id, health checks and graceful shutdown are done. Tracing and metrics arrive in 007.
 - **Consequence:** Each deviation has a scheduled feature, and the plan's Complexity Tracking table lists the same items.
+
+## 020 — API key format and storage
+
+- **Context:** Merchants authenticate with a secret API key. If the database leaks, the keys must not leak with it.
+- **Decision:** A key looks like `sk_test_<prefix>_<secret>`:
+  - the prefix is 12 random hex characters, not secret, used to find the key;
+  - the secret is 32 random bytes (256 bits);
+  - the database stores only the SHA-256 of the whole key and a hint (`sk_test_<prefix>…<last 4>`).
+
+  The key is shown once, in the response that creates it. To check a key, the API hashes it, finds the row by prefix and compares the hashes with `crypto.timingSafeEqual`. When no row matches the prefix, it still compares against a fixed dummy hash, so "unknown key" and "wrong secret" take the same time.
+
+- **Alternatives:**
+  - bcrypt or argon2. They are slow on purpose, to protect weak passwords. A random 256-bit secret cannot be guessed, so the slowness would only add ~50–100 ms to every request.
+  - Encrypting keys so they can be shown again. That adds another secret to protect and breaks "shown once".
+  - Looking the key up by its hash. That is also safe, but the prefix gives a readable hint and an explicit constant-time comparison.
+- **Consequence:** A leaked database does not reveal usable keys. A lost key cannot be recovered, only replaced. The `sk_test_` marker lets secret scanners recognize leaked keys. CodeQL's "insufficient password hash" rule flags the SHA-256 calls, because it treats anything named like a key or password as a human password. That rule is right for passwords people choose (low entropy, guessable), not for 256 random bits, so those alerts are false positives for this design.
+
+## 021 — Protected by default: one global auth guard
+
+- **Context:** Forgetting to protect one new endpoint would expose merchant data.
+- **Decision:** `AuthGuard` is a global guard, so every route needs a credential.
+  - Routes opt out with `@Public()`: health checks and diagnostics.
+  - `@OperatorOnly()` routes (admin) accept only the operator key from `OPERATOR_API_KEY`, compared in constant time (both sides hashed first, so lengths match).
+  - Every other route needs an active merchant key.
+  - Every failure is the same `401` with `WWW-Authenticate: Bearer`, whether the key is missing, malformed, unknown or revoked.
+- **Alternatives:**
+  - A guard on each controller, which is easy to forget.
+  - `@nestjs/authentication` or Passport. Both are built around users, sessions and tokens. Here an API key lookup is ~40 lines, and showing it by hand is the point of the project.
+- **Consequence:** A new controller is protected unless someone writes `@Public()` on purpose. The guard depends on an `ApiKeyAuthenticator` port, so `src/shared/` never imports the merchants module.
+
+## 022 — Rate limiting per API key in Redis, failing open
+
+- **Context:** One misbehaving integration must not overload the API. With several API instances, the count must be shared.
+- **Decision:** `@nestjs/throttler`, with our own Redis storage:
+  - One counter per key (`rl:default:key:<apiKeyId>`) for all endpoints. The package's default key includes the controller and method names, which would make the limit per endpoint, so we override it.
+  - One Lua script does `INCR` and sets the expiry on the first hit, atomically, in one round trip. The window is fixed at one minute, and the limit is `RATE_LIMIT_PER_MINUTE` (100 by default).
+  - Above the limit the answer is `429 TOO_MANY_REQUESTS` with `Retry-After`. Allowed responses carry `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`.
+  - **Fail open.** If Redis is down, the request is allowed and a warning is logged (at most once per 10 s). If Redis does not answer within 200 ms, the same happens, and Redis is then skipped for 5 s, so a hanging Redis slows one request, not all of them.
+- **Alternatives:**
+  - The in-memory default, which counts per instance.
+  - The community Redis storage, which hides the mechanics.
+  - Sliding window or token bucket, which are more precise but need more code.
+  - Fail closed (reject when Redis is down), which would turn a cache outage into a full outage.
+- **Consequence:**
+  - While Redis is down, requests are not limited at all. We accept that for availability, and the warning in the logs shows it is happening.
+  - A fixed window allows up to twice the limit around a window boundary.
+  - The limit is per key, and a merchant may create keys freely, so a merchant with many keys gets many quotas (open question 5).
+  - Authentication runs before the rate limit, so a key that is already over its limit still costs one indexed database lookup per request. A short in-process cache of valid keys would avoid it, but would also delay revocation by the cache time.
+
+## 023 — Limit on failed authentications per client address
+
+- **Context:** The operator key could be guessed by brute force, and every well-formed but invalid key costs a database lookup.
+- **Decision:** `AuthGuard` counts failed authentications per client IP in the same Redis storage (`authfail:<ip>`, one-minute window, `AUTH_FAILURE_LIMIT_PER_MINUTE`, 20 by default). The counter is read before any lookup. Once it reaches the limit, every further attempt from that address gets `429` with `Retry-After`, even with a valid key, until the window ends.
+  - `TRUST_PROXY` (number of proxies in front, 0 by default) tells Express to take the client address from `X-Forwarded-For`. With 0 the header is ignored, so a client cannot forge its address to get a fresh counter.
+- **Alternatives:**
+  - No limit. Merchant keys cannot be guessed anyway, but the operator key and the database load stay exposed.
+  - Rate limiting all unauthenticated traffic, which would also throttle health checks.
+- **Consequence:**
+  - Behind a load balancer, `TRUST_PROXY` must be set. Otherwise every client shares the proxy's address, and 20 bad requests from anyone would block everyone for a minute.
+  - **Known limit: bursts.** Reading the counter and counting the failure are two separate Redis calls. Requests sent all at once all read the old count before any failure is counted, so one burst can do more lookups than the limit; the limit stops sustained guessing, minute after minute. The atomic version would reserve an attempt before the lookup, but then 20 legitimate requests in flight at the same moment from one address would also be blocked. We prefer not blocking real traffic. A strong operator key (at least 32 random characters) makes guessing it hopeless anyway.
+  - IPv6 addresses are counted one by one, not grouped by network. The API listens on IPv4 only today.
+
+## 024 — Merchant row lock for key changes
+
+- **Context:** A merchant must always keep at least one active key, and a key must be rotated only once. Two concurrent requests could both see "two active keys" and both revoke one.
+- **Decision:** Creating, rotating and revoking a key run in one transaction that first locks the merchant's row (`SELECT … FOR UPDATE`). Changes to the keys of one merchant therefore run one at a time. Three limits apply:
+  - `lock_timeout` (5 s): how long to wait for the lock. When it runs out, the answer is `503 SERVICE_UNAVAILABLE`, not a 500.
+  - Prisma's `maxWait` (5 s): how long to wait for a free database connection to start the transaction.
+  - Prisma's `timeout` (10 s): how long the whole transaction may run.
+- **Alternatives:**
+  - `SERIALIZABLE` isolation with retries, which is correct but needs a retry loop.
+  - An optimistic version column, which has the same retry problem.
+  - A database constraint, which cannot express "at least one active key".
+- **Consequence:** Twenty parallel rotations of one key give exactly one success and nineteen `409 API_KEY_REVOKED` (tested). Only requests of the same merchant wait for each other's lock. While they wait, though, each one holds a database connection (the pool has 10), so a merchant sending many key changes at once could briefly slow other requests. Key changes are rare and take milliseconds, so this is acceptable.
+
+## 025 — UUID v7 ids and keyset pagination
+
+- **Context:** Lists must stay fast and stable on deep pages and while rows are being added.
+- **Decision:**
+  - Ids are UUID v7: random, but sortable by creation time.
+  - Lists are ordered by `id DESC`, and the next page is `WHERE id < last id` (keyset pagination).
+  - The cursor sent to the client is the last id in base64url. It is opaque, so its format can change later.
+  - The query fetches `limit + 1` rows to know whether a next page exists.
+- **Alternatives:**
+  - Offset pagination, which gets slower on deep pages and repeats or skips rows when new ones arrive.
+  - UUID v4 plus a `created_at` sort, which needs a second column in every cursor.
+- **Consequence:** Every page costs the same, whatever its depth. Feature 002 reuses the helper for payments.
+
+## 026 — Another merchant's resource is "not found"
+
+- **Context:** Answering `403 Forbidden` for another merchant's key would confirm that the id exists.
+- **Decision:** Every query includes the merchant id, so another merchant's key is simply not found: `404 RESOURCE_NOT_FOUND`, the same answer as for an id that never existed. No separate permission check exists that someone could forget.
+- **Consequence:** Merchants cannot probe which ids exist. The isolation e2e tests compare both answers byte for byte, apart from the request id.
+
+## 027 — Constitution deviation in feature 001
+
+- **Context:** Principle IV asks every write endpoint to accept an `Idempotency-Key`.
+- **Decision:** The 001 write endpoints (create merchant, create, rotate and revoke key) do not have it yet. Feature 002 builds the idempotency layer once and applies it to them too.
+- **Consequence:** Until 002, retrying a create or rotate request creates another key. Revoke is already idempotent.

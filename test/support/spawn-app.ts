@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -30,4 +31,30 @@ export function spawnApp(env: Record<string, string>): SpawnedApp {
     child.on('exit', (code) => resolve(code)),
   );
   return { child, stdout: () => out, stderr: () => err, exited };
+}
+
+/** A TCP port that is free right now. */
+export async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as { port: number };
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
+/** Spawns the app on a free port and waits until readiness answers 200. */
+export async function startReadyApp(
+  env: Record<string, string>,
+): Promise<{ app: SpawnedApp; base: string }> {
+  const port = await freePort();
+  const app = spawnApp({ ...env, PORT: String(port) });
+  const base = `http://127.0.0.1:${port}`;
+  await vi.waitFor(
+    async () => {
+      const res = await fetch(`${base}/health/ready`);
+      expect(res.status).toBe(200);
+    },
+    { timeout: 20_000, interval: 200 },
+  );
+  return { app, base };
 }

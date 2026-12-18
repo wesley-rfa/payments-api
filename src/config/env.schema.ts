@@ -62,6 +62,17 @@ export const envSchema = z
         .default('info'),
     ),
     LOG_PRETTY: setting(booleanString),
+    OPERATOR_API_KEY: setting(
+      z
+        .string({
+          error: (issue) =>
+            issue.input === undefined ? 'is required' : 'must be text',
+        })
+        .min(32, 'must be at least 32 characters'),
+    ),
+    RATE_LIMIT_PER_MINUTE: setting(intInRange(1, 100_000, 100)),
+    AUTH_FAILURE_LIMIT_PER_MINUTE: setting(intInRange(1, 10_000, 20)),
+    TRUST_PROXY: setting(intInRange(0, 10, 0)),
   })
   // `when` keeps this check running even if other settings are invalid, so every
   // problem is listed in one run.
@@ -87,6 +98,7 @@ export const SECRET_ENV_KEYS: readonly (keyof Env)[] = [
   'DATABASE_URL',
   'REDIS_URL',
   'RABBITMQ_URL',
+  'OPERATOR_API_KEY',
 ];
 
 export class ConfigValidationError extends Error {

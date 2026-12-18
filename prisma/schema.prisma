@@ -1,5 +1,4 @@
-// Database schema. Models arrive with feature 001; this feature only wires the
-// client and the migration pipeline.
+// Database schema.
 
 generator client {
   provider     = "prisma-client"
@@ -10,4 +9,34 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+/// A business using the API.
+model Merchant {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  name      String
+  /// Stored trimmed and lower-cased.
+  email     String   @unique(map: "merchants_email_key")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  apiKeys   ApiKey[]
+
+  @@map("merchants")
+}
+
+/// A secret credential of one merchant. Only a SHA-256 hash of the key is stored.
+model ApiKey {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  merchantId String    @map("merchant_id") @db.Uuid
+  merchant   Merchant  @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  /// Lower-case hex; finds the key without revealing the secret.
+  prefix     String    @unique(map: "api_keys_prefix_key") @db.Char(12)
+  hash       Bytes
+  hint       String
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz(3)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  @@index([merchantId, id])
+  @@map("api_keys")
 }

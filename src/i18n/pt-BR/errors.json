@@ -31,6 +31,18 @@
     "title": "Conflito",
     "detail": "A requisição conflita com o estado atual do recurso."
   },
+  "MERCHANT_EMAIL_TAKEN": {
+    "title": "E-mail já em uso",
+    "detail": "Já existe um lojista com este e-mail."
+  },
+  "LAST_ACTIVE_KEY": {
+    "title": "Última chave ativa",
+    "detail": "Esta é a única chave de API ativa do lojista. Crie outra chave antes de revogá-la."
+  },
+  "API_KEY_REVOKED": {
+    "title": "Chave de API revogada",
+    "detail": "Esta chave de API foi revogada e não pode mais ser rotacionada."
+  },
   "PAYLOAD_TOO_LARGE": {
     "title": "Corpo da requisição muito grande",
     "detail": "O corpo da requisição excede o limite de {limitKb} KB."

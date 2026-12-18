@@ -16,6 +16,21 @@ const PART_BY_PARAMTYPE: Record<ArgumentMetadata['type'], RequestPart> = {
   custom: 'custom',
 };
 
+/**
+ * A schema on one named value (`@Param('id', { schema })`) reports issues at
+ * the root; prefix the value's name so the field reads `params.id`.
+ */
+function withFieldName(
+  issues: readonly StandardSchemaV1.Issue[],
+  name: string | undefined,
+): readonly StandardSchemaV1.Issue[] {
+  if (!name) return issues;
+  return issues.map((issue) => ({
+    ...issue,
+    path: [name, ...(issue.path ?? [])],
+  }));
+}
+
 /** Carries the issues out of the base pipe, which does not know the request part. */
 class IssuesError extends Error {
   constructor(readonly issues: readonly StandardSchemaV1.Issue[]) {
@@ -45,7 +60,7 @@ export class ProblemValidationPipe extends StandardSchemaValidationPipe {
       if (error instanceof IssuesError) {
         throw new ValidationProblemException(
           PART_BY_PARAMTYPE[metadata.type],
-          error.issues,
+          withFieldName(error.issues, metadata.data),
         );
       }
       throw error;

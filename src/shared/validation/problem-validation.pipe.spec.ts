@@ -36,4 +36,15 @@ describe('ProblemValidationPipe', () => {
       });
     },
   );
+
+  it('names the field when the schema validates one named value', async () => {
+    const error = await pipe
+      .transform('nope', { type: 'param', data: 'id', schema: z.uuid() })
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ part: 'params' });
+    expect((error as ValidationProblemException).issues[0]).toMatchObject({
+      code: 'invalid_format',
+      path: ['id'],
+    });
+  });
 });

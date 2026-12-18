@@ -6,6 +6,8 @@ import { HealthModule } from './health/health.module.js';
 import { PrismaModule } from './infrastructure/prisma/prisma.module.js';
 import { RabbitMqModule } from './infrastructure/rabbitmq/rabbitmq.module.js';
 import { RedisModule } from './infrastructure/redis/redis.module.js';
+import { MerchantsModule } from './modules/merchants/merchants.module.js';
+import { AuthModule } from './shared/auth/auth.module.js';
 import { ErrorsModule } from './shared/errors/errors.module.js';
 import { AppI18nModule } from './shared/i18n/app-i18n.module.js';
 import { AppLoggerModule } from './shared/logging/logger.module.js';
@@ -20,6 +22,9 @@ import { AppLoggerModule } from './shared/logging/logger.module.js';
     RedisModule,
     RabbitMqModule,
     HealthModule,
+    MerchantsModule,
+    // Global guards: authentication, then per-key rate limiting.
+    AuthModule.forRoot({ imports: [MerchantsModule] }),
     // Test-only routes; absent in production.
     ConditionalModule.registerWhen(
       DiagnosticsModule,

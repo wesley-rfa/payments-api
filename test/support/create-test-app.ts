@@ -1,6 +1,10 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { randomBytes } from 'node:crypto';
 import { Test } from '@nestjs/testing';
 import { inject } from 'vitest';
+
+/** Random operator key for this test run; never a real credential. */
+export const TEST_OPERATOR_KEY = `test-operator-${randomBytes(24).toString('hex')}`;
 
 /** Environment for an app under test, pointing at the shared containers. */
 export function testEnv(
@@ -12,6 +16,12 @@ export function testEnv(
     DATABASE_URL: inject('databaseUrl'),
     REDIS_URL: inject('redisUrl'),
     RABBITMQ_URL: inject('rabbitmqUrl'),
+    OPERATOR_API_KEY: TEST_OPERATOR_KEY,
+    // Counters live in the Redis shared by every test file, and all requests
+    // come from the same address and operator: high limits keep files from
+    // throttling each other. Rate-limit tests use their own Redis and limits.
+    RATE_LIMIT_PER_MINUTE: '100000',
+    AUTH_FAILURE_LIMIT_PER_MINUTE: '10000',
     ...overrides,
   };
 }
@@ -37,4 +47,21 @@ export async function createTestApp(
   configureApp(app);
   await app.init();
   return app;
+}
+
+/**
+ * Waits until readiness answers 200. Use it before tests whose results depend
+ * on Redis counting: while Redis is still connecting, rate limiting fails open.
+ */
+export async function waitUntilReady(
+  http: ReturnType<NestExpressApplication['getHttpServer']>,
+): Promise<void> {
+  const { default: request } = await import('supertest');
+  await vi.waitFor(
+    async () => {
+      const res = await request(http).get('/health/ready');
+      expect(res.status).toBe(200);
+    },
+    { timeout: 15_000, interval: 200 },
+  );
 }

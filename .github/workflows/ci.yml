@@ -81,6 +81,7 @@ jobs:
             -e DATABASE_URL=postgresql://user:pass@127.0.0.1:1/db \
             -e REDIS_URL=redis://127.0.0.1:1 \
             -e RABBITMQ_URL=amqp://127.0.0.1:1 \
+            -e OPERATOR_API_KEY=ci-operator-key-not-a-secret-0123456789 \
             payments-api:ci
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:3100/health/live; then exit 0; fi

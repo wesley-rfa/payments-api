@@ -1,0 +1,41 @@
+meta {
+  name: Onboard a merchant (operator)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/v1/admin/merchants
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{operatorKey}}
+}
+
+body:json {
+  {
+    "name": "Acme",
+    "email": "{{merchantEmail}}"
+  }
+}
+
+script:pre-request {
+  bru.setVar("merchantEmail", `acme-${Date.now()}@example.test`);
+}
+
+script:post-response {
+  bru.setVar("apiKey", res.body.apiKey.key);
+  bru.setVar("apiKeyId", res.body.apiKey.id);
+}
+
+assert {
+  res.status: eq 201
+  res.body.apiKey.key: startsWith sk_test_
+}
+
+docs {
+  Uses the operator key from the environment (OPERATOR_API_KEY in .env).
+  The merchant's first API key is in this response only; the script stores it as `apiKey`.
+}

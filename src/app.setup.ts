@@ -18,6 +18,11 @@ export function configureApp(
 ): NestExpressApplication {
   const config = app.get(AppConfigService);
 
+  // Behind N proxies, take the client address from X-Forwarded-For (N hops);
+  // with 0 the header is ignored, so a client cannot forge its address.
+  const proxies = config.get('TRUST_PROXY');
+  if (proxies > 0) app.set('trust proxy', proxies);
+
   app.use(helmet());
   app.use(requestIdMiddleware);
   app.useBodyParser('json', { limit: `${config.get('BODY_LIMIT_KB')}kb` });

@@ -4,6 +4,7 @@ const valid = {
   DATABASE_URL: 'postgresql://app:s3cret-db@localhost:5434/payments',
   REDIS_URL: 'redis://:s3cret-redis@localhost:6381',
   RABBITMQ_URL: 'amqp://app:s3cret-mq@localhost:5673',
+  OPERATOR_API_KEY: 'op-s3cret-0123456789abcdefghijklmnop',
 };
 
 function problemsOf(raw: Record<string, unknown>): ConfigValidationError {
@@ -26,6 +27,9 @@ describe('validateEnv', () => {
       READINESS_DRAIN_MS: 1_000,
       LOG_LEVEL: 'info',
       LOG_PRETTY: false,
+      RATE_LIMIT_PER_MINUTE: 100,
+      AUTH_FAILURE_LIMIT_PER_MINUTE: 20,
+      TRUST_PROXY: 0,
     });
   });
 
@@ -52,9 +56,16 @@ describe('validateEnv', () => {
       NODE_ENV: 'staging',
     });
     expect(problems.map((p) => p.name).sort()).toEqual(
-      ['DATABASE_URL', 'NODE_ENV', 'PORT', 'RABBITMQ_URL', 'REDIS_URL'].sort(),
+      [
+        'DATABASE_URL',
+        'NODE_ENV',
+        'OPERATOR_API_KEY',
+        'PORT',
+        'RABBITMQ_URL',
+        'REDIS_URL',
+      ].sort(),
     );
-    expect(message).toContain('5 problems');
+    expect(message).toContain('6 problems');
   });
 
   it('lists all required settings when the configuration is empty', () => {
@@ -63,6 +74,33 @@ describe('validateEnv', () => {
       'DATABASE_URL',
       'REDIS_URL',
       'RABBITMQ_URL',
+      'OPERATOR_API_KEY',
+    ]);
+  });
+
+  it('rejects an operator key shorter than 32 characters without echoing it', () => {
+    const { problems, message } = problemsOf({
+      ...valid,
+      OPERATOR_API_KEY: 'short-op-key',
+    });
+    expect(problems).toEqual([
+      { name: 'OPERATOR_API_KEY', reason: 'must be at least 32 characters' },
+    ]);
+    expect(message).not.toContain('short-op-key');
+  });
+
+  it('bounds the rate limits', () => {
+    const { problems } = problemsOf({
+      ...valid,
+      RATE_LIMIT_PER_MINUTE: '0',
+      AUTH_FAILURE_LIMIT_PER_MINUTE: '10001',
+    });
+    expect(problems).toEqual([
+      { name: 'RATE_LIMIT_PER_MINUTE', reason: 'must be at least 1' },
+      {
+        name: 'AUTH_FAILURE_LIMIT_PER_MINUTE',
+        reason: 'must be at most 10000',
+      },
     ]);
   });
 
@@ -107,6 +145,6 @@ describe('validateEnv', () => {
 
   it('exposes the full list of setting names', () => {
     expect(ENV_KEYS).toContain('DATABASE_URL');
-    expect(ENV_KEYS).toHaveLength(10);
+    expect(ENV_KEYS).toHaveLength(14);
   });
 });
