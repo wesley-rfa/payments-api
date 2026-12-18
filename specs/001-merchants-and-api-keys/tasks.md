@@ -59,7 +59,7 @@
 
 **Independent Test**: merchant A acting on merchant B's key id gets 404 and B is unchanged.
 
-- [ ] T018 [US4] Add test/isolation.e2e-spec.ts: A rotates/revokes B's key id → 404 `RESOURCE_NOT_FOUND`, byte-identical (apart from `requestId`/`instance`) to a random UUID; B's key still works; A's list never contains B's keys; malformed id → 400 on `params.id`
+- [X] T018 [US4] Add test/isolation.e2e-spec.ts: A rotates/revokes B's key id → 404 `RESOURCE_NOT_FOUND`, byte-identical (apart from `requestId`/`instance`) to a random UUID; B's key still works; A's list never contains B's keys; malformed id → 400 on `params.id`
 
 ## Phase 7: User Story 5 - Each key is rate limited (P2)
 
