@@ -57,7 +57,7 @@ and never translated; `title`, `detail` and field `message`s follow the `Accept-
 
 - **Status:** 401
 - **Title (en):** Unauthorized
-- **When:** Credentials are missing or invalid.
+- **When:** Credentials are missing or invalid. The answer is the same whether the key is missing, malformed, unknown or revoked, and it carries `WWW-Authenticate: Bearer`.
 
 ## FORBIDDEN
 
@@ -83,6 +83,24 @@ and never translated; `title`, `detail` and field `message`s follow the `Accept-
 - **Title (en):** Conflict
 - **When:** The request conflicts with the current state of a resource.
 
+## MERCHANT_EMAIL_TAKEN
+
+- **Status:** 409
+- **Title (en):** Email already in use
+- **When:** The operator creates a merchant with an email that another merchant already uses. Emails are compared ignoring letter case and surrounding spaces.
+
+## LAST_ACTIVE_KEY
+
+- **Status:** 409
+- **Title (en):** Last active key
+- **When:** A merchant tries to revoke its only active API key. Create another key first, so the merchant never locks itself out.
+
+## API_KEY_REVOKED
+
+- **Status:** 409
+- **Title (en):** API key revoked
+- **When:** A merchant tries to rotate a key that is already revoked.
+
 ## PAYLOAD_TOO_LARGE
 
 - **Status:** 413
@@ -99,7 +117,7 @@ and never translated; `title`, `detail` and field `message`s follow the `Accept-
 
 - **Status:** 429
 - **Title (en):** Too many requests
-- **When:** The client sent too many requests in a time window.
+- **When:** The client sent too many requests in a time window: more than `RATE_LIMIT_PER_MINUTE` requests with one API key, or more than `AUTH_FAILURE_LIMIT_PER_MINUTE` failed authentications from one client address. The `Retry-After` header says how many seconds to wait.
 
 ## INTERNAL_ERROR
 

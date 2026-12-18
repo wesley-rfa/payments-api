@@ -105,6 +105,26 @@ describe('ProblemDetailsFilter', () => {
     });
   });
 
+  it('asks for a bearer token on 401 only', () => {
+    const unauthorized = setup();
+    unauthorized.filter.catch(
+      new AppException('UNAUTHORIZED'),
+      unauthorized.host,
+    );
+    expect(unauthorized.res.setHeader).toHaveBeenCalledWith(
+      'WWW-Authenticate',
+      'Bearer',
+    );
+
+    const conflict = setup();
+    conflict.filter.catch(new AppException('LAST_ACTIVE_KEY'), conflict.host);
+    expect(conflict.res.status).toHaveBeenCalledWith(409);
+    expect(conflict.res.setHeader).not.toHaveBeenCalledWith(
+      'WWW-Authenticate',
+      expect.anything(),
+    );
+  });
+
   it('translates for the client locale and keeps the code', () => {
     const { filter, host, body, res } = setup({
       'accept-language': 'fr;q=0.9, pt-BR;q=0.8',
