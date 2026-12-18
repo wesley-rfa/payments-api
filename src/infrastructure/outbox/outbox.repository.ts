@@ -85,4 +85,22 @@ export class OutboxRepository {
       UPDATE outbox_events SET locked_until = NULL
       WHERE id = ANY(${ids}::uuid[])`;
   }
+
+  /** Deletes up to `limit` events published before `before`; never unpublished ones. */
+  purgePublished(before: Date, limit: number): Promise<number> {
+    return this.prisma.$executeRaw`
+      DELETE FROM outbox_events WHERE id IN (
+        SELECT id FROM outbox_events
+        WHERE published_at IS NOT NULL AND published_at < ${before}
+        LIMIT ${limit})`;
+  }
+
+  /** Deletes up to `limit` inbox records older than `before`. */
+  purgeProcessed(before: Date, limit: number): Promise<number> {
+    return this.prisma.$executeRaw`
+      DELETE FROM processed_events WHERE (consumer, event_id) IN (
+        SELECT consumer, event_id FROM processed_events
+        WHERE processed_at < ${before}
+        LIMIT ${limit})`;
+  }
 }
