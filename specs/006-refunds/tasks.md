@@ -24,7 +24,7 @@ Every task ends with lint, typecheck, unit and e2e tests passing and one Convent
 
 ## Phase 4: User Story 2 — concurrent refunds (P1)
 
-- [ ] T010 [US2] `test/refund-concurrency.e2e-spec.ts`: 20 concurrent refunds of 10% (exactly 10 succeed, 10 get `409`, payment `refunded`, provider has 10 refunds) repeated 20 times (SC-001); a refund of the whole amount (explicit) and a partial refund at once (exactly one succeeds).
+- [X] T010 [US2] `test/refund-concurrency.e2e-spec.ts`: 20 concurrent refunds of 10% (exactly 10 succeed, 10 get `409`, payment `refunded`, provider has 10 refunds) repeated 20 times (SC-001); a refund of the whole amount (explicit) and a partial refund at once (exactly one succeeds).
 
 ## Phase 5: User Story 3 — retries never refund twice (P1)
 
