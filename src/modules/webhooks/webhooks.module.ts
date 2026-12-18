@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ManageWebhookEndpoints } from './application/manage-endpoints.js';
+import { WebhookWorker } from './application/webhook-worker.js';
 import {
   WebhookDeliveryRepository,
   WebhookEndpointRepository,
@@ -9,6 +10,7 @@ import { PrismaWebhookDeliveryRepository } from './infrastructure/prisma-webhook
 import { PrismaWebhookEndpointRepository } from './infrastructure/prisma-webhook-endpoint.repository.js';
 import { SecretBox } from './infrastructure/secret-box.js';
 import { WebhookDispatchConsumer } from './infrastructure/webhook-dispatch.consumer.js';
+import { WebhookSender } from './infrastructure/webhook-sender.js';
 
 /**
  * Merchant webhooks (feature 005): endpoints, signed deliveries and retries.
@@ -19,6 +21,8 @@ import { WebhookDispatchConsumer } from './infrastructure/webhook-dispatch.consu
   providers: [
     SecretBox,
     WebhookDispatchConsumer,
+    WebhookSender,
+    WebhookWorker,
     ManageWebhookEndpoints,
     {
       provide: WebhookEndpointRepository,
