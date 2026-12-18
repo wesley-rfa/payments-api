@@ -69,3 +69,10 @@ Expected: `created`, `authorized`, `captured`, in this order.
 
 - SC-001, SC-002, SC-003, SC-004, SC-006: covered by the e2e suite.
 - SC-005: step 1 timed with `time` on the compose stack.
+
+## Results (2026-12-18, compose stack on a laptop)
+
+- Steps 1–6 gave the expected output: `authorized` → `captured`; `failed` + `card_declined`, then `409`; `canceled` twice; `503` for the outage and for the timeout, then `authorized` from the provider's memory; `canceled` after a timed-out confirm; `authorized` for the flaky token; history `created → authorized → captured`.
+- Concurrent captures (step 5): `1 200` and `19 409`.
+- SC-005, create + confirm + capture, 10 runs: 178–209 ms (median ~197 ms), well under 2 s.
+- SC-001 in the e2e suite: one winner in 20 of 20 runs. SC-007: a pool of 4 with 16 simultaneous transitions answered only `200`, `409` and `503`.
