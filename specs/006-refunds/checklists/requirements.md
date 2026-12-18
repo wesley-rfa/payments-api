@@ -33,3 +33,4 @@
 
 - Like the earlier specs of this API, HTTP status codes, error codes and event names are part of the product contract the merchant integrates with, so they appear in the spec; no framework, database or library is named.
 - Technical defaults (background attempts and giving up after them) are recorded as open questions rather than product rules.
+- Blind review (2026-12-18): giving up only after a definite "unavailable", `202` after any failure once reserved, error code names aligned with feature 002, product defaults moved to open question 24.

@@ -1,0 +1,87 @@
+openapi: 3.1.0
+info:
+  title: payments-api — refunds (feature 006)
+  version: 1.0.0
+security:
+  - apiKey: []
+paths:
+  /v1/payments/{id}/refunds:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      summary: Refund all or part of a captured payment.
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateRefund' }
+      responses:
+        '201': { description: The provider answered; the refund is succeeded or failed, content: { application/json: { schema: { $ref: '#/components/schemas/Refund' } } } }
+        '202': { description: The provider's answer is unknown; the refund is pending and will be finished in the background, content: { application/json: { schema: { $ref: '#/components/schemas/Refund' } } } }
+        '400': { $ref: '#/components/responses/Problem' } # VALIDATION_FAILED, IDEMPOTENCY_KEY_REQUIRED
+        '404': { $ref: '#/components/responses/Problem' } # RESOURCE_NOT_FOUND (unknown or another merchant's payment)
+        '409': { $ref: '#/components/responses/Problem' } # PAYMENT_INVALID_TRANSITION, REFUND_EXCEEDS_REFUNDABLE, IDEMPOTENCY_KEY_IN_PROGRESS
+        '422': { $ref: '#/components/responses/Problem' } # IDEMPOTENCY_KEY_MISMATCH
+        '503': { $ref: '#/components/responses/Problem' } # SERVICE_UNAVAILABLE
+    get:
+      summary: The payment's refunds, newest first.
+      parameters: [{ $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/RefundPage' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/refunds/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Refund' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+components:
+  securitySchemes:
+    apiKey: { type: http, scheme: bearer }
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    Cursor: { name: cursor, in: query, schema: { type: string } }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+    IdempotencyKey: { name: Idempotency-Key, in: header, required: true, schema: { type: string, maxLength: 255 } }
+  responses:
+    Problem:
+      description: RFC 9457 Problem Details with a stable `code`
+      content: { application/problem+json: { schema: { type: object } } }
+  schemas:
+    CreateRefund:
+      type: object
+      additionalProperties: false
+      properties:
+        amount: { type: integer, minimum: 1, maximum: 999999999999, description: Minor units; omitted = everything still refundable }
+        reason: { type: string, enum: [duplicate, fraudulent, requested_by_customer] }
+    Refund:
+      type: object
+      required: [id, paymentId, amount, currency, status, reason, failureCode, createdAt, succeededAt, failedAt]
+      properties:
+        id: { type: string, format: uuid }
+        paymentId: { type: string, format: uuid }
+        amount: { type: integer }
+        currency: { type: string, enum: [BRL, USD, EUR] }
+        status: { type: string, enum: [pending, succeeded, failed] }
+        reason: { type: [string, 'null'], enum: [duplicate, fraudulent, requested_by_customer, null] }
+        failureCode: { type: [string, 'null'], enum: [refund_declined, provider_unavailable, null] }
+        createdAt: { type: string, format: date-time }
+        succeededAt: { type: [string, 'null'], format: date-time }
+        failedAt: { type: [string, 'null'], format: date-time }
+    RefundPage:
+      type: object
+      required: [data, nextCursor]
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Refund' } }
+        nextCursor: { type: [string, 'null'] }
+    PaymentAdditions:
+      description: Fields added to the Payment of features 002/003 (and to its event snapshot)
+      type: object
+      properties:
+        status: { type: string, enum: [pending, authorized, captured, failed, canceled, refunded] }
+        refundedAmount: { type: integer, minimum: 0 }
+        refundedAt: { type: [string, 'null'], format: date-time }
+    ProblemDetails:
+      description: |
+        REFUND_EXCEEDS_REFUNDABLE (409) carries `details.refundableAmount` (minor units).
+        PAYMENT_INVALID_TRANSITION (409) carries `details.currentStatus` and `details.action: refund`.

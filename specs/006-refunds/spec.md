@@ -17,7 +17,8 @@
 - Q: Does a `pending` refund count against the refundable amount? → A: Yes. Otherwise two refunds could both pass the check while the first one is still at the provider, and together exceed the captured amount.
 - Q: Is the idempotency key required to create a refund? → A: Yes, like payment creation: both move money, and a lost answer without a key could only be retried by creating a second refund.
 - Q: How are refund failures simulated without card data? → A: By the payment's test token, chosen at confirmation: three new tokens authorize and capture normally, and only change what happens to their refunds.
-- Q: What happens to a refund whose provider never answers? → A: Automatic attempts with increasing waits; after the last one it becomes `failed` with `provider_unavailable` and its amount is released. Whether a real platform should instead keep it pending for manual reconciliation is open question 21.
+- Q: What happens to a refund whose provider never answers? → A: Automatic attempts with increasing waits. After the last one, a refund the provider answered "unavailable" becomes `failed` with `provider_unavailable` and its amount is released; a refund whose last attempt timed out stays `pending`, because the provider may have refunded it. Open question 21 asks whether a real platform should give up differently.
+- Q: Are the reason list, the absence of a "partially refunded" state, the omitted amount meaning "everything left", and pending refunds not being cancelable product decisions? → A: Yes; they follow common card-platform practice and are recorded as defaults in open question 24.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -56,7 +57,7 @@ Several refund requests for the same payment may arrive at the same time (a doub
 **Acceptance Scenarios**:
 
 1. **Given** a captured payment, **When** many refunds for it arrive at the same time, **Then** the sum of the refunds that succeed or are still pending never exceeds the captured amount, and every other request receives `409 REFUND_EXCEEDS_REFUNDABLE`.
-2. **Given** a full refund and a partial refund of the same payment arriving at the same time, **When** both are processed, **Then** exactly one succeeds and the other receives `409`.
+2. **Given** a refund of the whole captured amount (given explicitly) and a partial refund of the same payment arriving at the same time, **When** both are processed, **Then** exactly one succeeds and the other receives `409`.
 
 ---
 
@@ -71,8 +72,8 @@ The merchant may repeat a refund request because of a network error, and the API
 **Acceptance Scenarios**:
 
 1. **Given** a refund created with an idempotency key, **When** the merchant repeats the same request with the same key, **Then** the original answer is replayed and no second refund exists.
-2. **Given** a refund created with an idempotency key, **When** the merchant reuses the key with a different amount or reason, **Then** the answer is `422 IDEMPOTENCY_KEY_REUSED` and nothing changes.
-3. **Given** a refund request without an idempotency key, **When** the merchant sends it, **Then** the answer is `400 VALIDATION_FAILED` (the key is required, as for payment creation).
+2. **Given** a refund created with an idempotency key, **When** the merchant reuses the key with a different amount or reason, **Then** the answer is `422 IDEMPOTENCY_KEY_MISMATCH` and nothing changes.
+3. **Given** a refund request without an idempotency key, **When** the merchant sends it, **Then** the answer is `400 IDEMPOTENCY_KEY_REQUIRED` (the key is required, as for payment creation).
 4. **Given** the provider records a refund but its answer arrives too late, **When** the refund is attempted again, **Then** the provider returns the refund it recorded and no second refund is made.
 
 ---
@@ -90,7 +91,9 @@ The provider may decline a refund, be unavailable, or answer too late. The merch
 1. **Given** a payment whose refunds the provider declines, **When** the merchant refunds it, **Then** the answer is `201` with the refund in `failed`, `failureCode` `refund_declined` and `failedAt` set, and the amount becomes refundable again.
 2. **Given** the provider is unavailable or does not answer in time, **When** the merchant refunds, **Then** the answer is `202` with the refund in `pending`; its amount stays reserved so no other refund can use it.
 3. **Given** a `pending` refund, **When** the system tries it again later, **Then** it uses the same refund identity at the provider, and the refund ends in `succeeded` or `failed` as soon as the provider gives a definite answer.
-4. **Given** a `pending` refund whose provider stays unavailable for every attempt, **When** the last automatic attempt fails, **Then** the refund becomes `failed` with `failureCode` `provider_unavailable` and its amount becomes refundable again.
+4. **Given** a `pending` refund whose provider is unavailable on every attempt, **When** the last automatic attempt is answered "unavailable" (the provider did nothing), **Then** the refund becomes `failed` with `failureCode` `provider_unavailable` and its amount becomes refundable again.
+5. **Given** a `pending` refund whose last attempt timed out (the provider may have refunded), **When** the attempts run out, **Then** the refund stays `pending`, keeps its amount reserved, and keeps being tried at the longest wait until the provider answers.
+6. **Given** the provider answered but the API cannot save the outcome (the database is busy), **When** the request ends, **Then** the answer is `202` with the refund `pending`, never an error, and the refund is finished in the background.
 
 ---
 
@@ -147,11 +150,11 @@ Every refund change is published as a domain event, so the payment summary and t
 - **FR-002**: A refund request MAY include an amount (a positive integer in minor units) and a reason (`duplicate`, `fraudulent` or `requested_by_customer`). Without an amount, the refund MUST be for the whole refundable amount. The refund MUST use the payment's currency.
 - **FR-003**: The refundable amount MUST be the captured amount minus the amounts of refunds that are `succeeded` or `pending`. A refund above it MUST be rejected with `409 REFUND_EXCEEDS_REFUNDABLE`, whose details include the refundable amount; with nothing refundable left, the payment is `refunded` and FR-001 applies.
 - **FR-004**: Refund requests for the same payment MUST be serialized, so that under any concurrency the sum of `succeeded` and `pending` refunds never exceeds the captured amount.
-- **FR-005**: Creating a refund MUST require an `Idempotency-Key` with the behavior of feature 002 (replay of the same request, `422 IDEMPOTENCY_KEY_REUSED` for a different one, waiting for a concurrent identical request).
+- **FR-005**: Creating a refund MUST require an `Idempotency-Key` with the behavior of feature 002 (replay of the same request, `422 IDEMPOTENCY_KEY_MISMATCH` for a different one, waiting for a concurrent identical request).
 - **FR-006**: Each refund MUST be sent to the provider with its own stable identity, so that repeated provider calls for it (by the API's automatic retries or by later attempts) never produce a second refund at the provider.
 - **FR-007**: The provider outcome of a refund MUST be determined by the test payment method recorded on the payment: the existing successful tokens refund successfully; documented new tokens authorize and capture normally but make refunds be declined (`pm_test_refund_declined`), be unavailable (`pm_test_refund_unavailable`) or answer too late once (`pm_test_refund_timeout`).
 - **FR-008**: A refund MUST have the status `pending`, `succeeded` or `failed`. A definite provider answer MUST finish it in the same request: `201` with `succeeded`, or `201` with `failed` and its `failureCode` (`refund_declined`). When the provider is unavailable or late after the bounded automatic retries of feature 003, the answer MUST be `202` with the refund `pending`.
-- **FR-009**: The system MUST retry `pending` refunds automatically in the background, with increasing waits, until the provider gives a definite answer. After a bounded number of attempts with no definite answer, the refund MUST become `failed` with `failureCode` `provider_unavailable` and its amount MUST become refundable again.
+- **FR-009**: The system MUST retry `pending` refunds automatically in the background, with increasing waits, until the provider gives a definite answer. After a bounded number of attempts, a refund whose last attempt was answered "unavailable" MUST become `failed` with `failureCode` `provider_unavailable` and its amount MUST become refundable again; a refund whose last attempt timed out MUST stay `pending` and keep being tried, because the provider may have refunded it.
 - **FR-010**: A succeeded refund MUST add its amount to the payment's `refundedAmount`; when `refundedAmount` reaches the captured amount, the payment MUST move to `refunded` and record `refundedAt`. The transition `captured → refunded` MUST go through the same transition rules as the other states.
 - **FR-011**: Each refund MUST record `createdAt`, and `succeededAt` or `failedAt` when it finishes.
 - **FR-012**: The payment's history MUST gain a `refunded` entry for every succeeded refund, with the refund's amount and the payment's status before and after, in the same atomic step as the change. Replaying the history MUST reproduce the payment's status and `refundedAmount`.
@@ -161,7 +164,7 @@ Every refund change is published as a domain event, so the payment summary and t
 - **FR-016**: The merchant MUST be able to list a payment's refunds, newest first, with cursor pagination, and read a refund by id. The payment view MUST show `refundedAmount` and `refundedAt`.
 - **FR-017**: Refunds MUST be limited to the merchant's own payments; another merchant's payment or refund MUST be answered exactly like an unknown id (`404 RESOURCE_NOT_FOUND`).
 - **FR-018**: New error codes MUST have messages in `en` and `pt-BR`.
-- **FR-019**: When the API cannot get a database connection or a lock in time, the answer MUST be `503 SERVICE_UNAVAILABLE` with `Retry-After`, never a `500`, and nothing MUST change.
+- **FR-019**: When the API cannot get a database connection or a lock in time before the refund is reserved, the answer MUST be `503 SERVICE_UNAVAILABLE` with `Retry-After`, never a `500`, and nothing MUST change. Once the refund is reserved, any later failure in the request MUST answer `202` with the refund `pending`, and the background attempts MUST finish it.
 
 ### Key Entities
 
@@ -180,14 +183,14 @@ Every refund change is published as a domain event, so the payment summary and t
 - **SC-003**: A merchant can refund a captured payment and read the refunded payment with two requests in under 1 second on the local stack.
 - **SC-004**: For every payment, its history replayed from `created` reproduces its status and `refundedAmount`.
 - **SC-005**: Repeating a refund request with the same idempotency key 10 times, sequentially or at the same time, results in exactly one refund.
-- **SC-006**: No request can read, list or create a refund on another merchant's payment.
+- **SC-006**: No request can read, list or create a refund on another merchant's payment or refund.
 - **SC-007**: A merchant's webhook endpoint receives `refund.created`, `refund.succeeded` and `payment.refunded` for a refund, each with a valid signature.
 
 ## Assumptions
 
 - Refunds are only possible on `captured` payments; partially captured payments do not exist (open question 12).
 - The refund time window after capture, refund limits, merchant balance checks and fees are out of scope (open questions 22 and 23).
-- A `pending` refund cannot be canceled by the merchant.
+- A `pending` refund cannot be canceled by the merchant (open question 24).
 - The bounded number of background attempts and their waits are configuration with safe defaults, like the webhook retries; giving up after them is a technical default, not a product rule (open question 21).
 - The simulated provider keeps refunds in its own operation records in the database, like authorizations, captures and voids.
 - Refund events reuse the envelope, outbox, relay and consumers of feature 004 and the delivery of feature 005 unchanged.
