@@ -7,6 +7,7 @@ import { PrismaModule } from './infrastructure/prisma/prisma.module.js';
 import { RabbitMqModule } from './infrastructure/rabbitmq/rabbitmq.module.js';
 import { RedisModule } from './infrastructure/redis/redis.module.js';
 import { MerchantsModule } from './modules/merchants/merchants.module.js';
+import { PaymentsModule } from './modules/payments/payments.module.js';
 import { AuthModule } from './shared/auth/auth.module.js';
 import { ErrorsModule } from './shared/errors/errors.module.js';
 import { IdempotencyModule } from './shared/idempotency/idempotency.module.js';
@@ -24,6 +25,7 @@ import { AppLoggerModule } from './shared/logging/logger.module.js';
     RabbitMqModule,
     HealthModule,
     MerchantsModule,
+    PaymentsModule,
     // Global guards: authentication, then per-key rate limiting.
     AuthModule.forRoot({ imports: [MerchantsModule] }),
     // Global interceptor for handlers marked @Idempotent().
