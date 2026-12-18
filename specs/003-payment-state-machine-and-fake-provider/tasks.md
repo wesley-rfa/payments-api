@@ -35,7 +35,7 @@
 
 ## Phase 4: User Story 2 - Provider outages (P1)
 
-- [ ] T010 [US2] Write test/payment-provider.e2e-spec.ts (e2e config with `PROVIDER_TIMEOUT_MS` 300 and latency 10 ms): unavailable → `503` with `Retry-After: 1`, payment `pending`, no history entry, no provider row; flaky → `authorized` and one provider row; timeout → `503` and `pending`, then a second confirm with another token → `authorized`, `paymentMethod` `pm_test_timeout`, exactly one authorize row (SC-002); timeout then cancel → `canceled` and one void row with effect (spec US2 scenario 5); capture and void that time out (`failNextCalls(…, 'timeout')`) → `503`, still `authorized`, then a retry → the recorded outcome with one row (spec US2 scenario 6); a confirm with an idempotency key that got `503` can be retried with the same key
+- [X] T010 [US2] Write test/payment-provider.e2e-spec.ts (e2e config with `PROVIDER_TIMEOUT_MS` 300 and latency 10 ms): unavailable → `503` with `Retry-After: 1`, payment `pending`, no history entry, no provider row; flaky → `authorized` and one provider row; timeout → `503` and `pending`, then a second confirm with another token → `authorized`, `paymentMethod` `pm_test_timeout`, exactly one authorize row (SC-002); timeout then cancel → `canceled` and one void row with effect (spec US2 scenario 5); capture and void that time out (`failNextCalls(…, 'timeout')`) → `503`, still `authorized`, then a retry → the recorded outcome with one row (spec US2 scenario 6); a confirm with an idempotency key that got `503` can be retried with the same key
 
 ## Phase 5: User Story 3 - Capture and cancel (P1)
 
