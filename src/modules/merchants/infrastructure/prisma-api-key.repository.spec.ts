@@ -1,5 +1,5 @@
 import { isBusyError } from './prisma-api-key.repository.js';
-import { isUniqueViolation } from './prisma-mappers.js';
+import { isUniqueViolation } from '../../../infrastructure/prisma/prisma-errors.js';
 
 const adapterError = (code: string, cause: Record<string, unknown>) => ({
   code,

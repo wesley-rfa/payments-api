@@ -1,15 +1,11 @@
 import { Injectable } from '@nestjs/common';
+import { isUniqueViolation } from '../../../infrastructure/prisma/prisma-errors.js';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 import { AppException } from '../../../shared/errors/app.exception.js';
 import type { ApiKey, NewApiKey } from '../domain/api-key.js';
 import type { Merchant } from '../domain/merchant.js';
 import { MerchantRepository } from '../domain/ports.js';
-import {
-  isUniqueViolation,
-  toApiKey,
-  toKeyData,
-  toMerchant,
-} from './prisma-mappers.js';
+import { toApiKey, toKeyData, toMerchant } from './prisma-mappers.js';
 
 @Injectable()
 export class PrismaMerchantRepository extends MerchantRepository {
