@@ -26,6 +26,12 @@ import {
 export const CONSUMER_SHUTDOWN_WAIT_MS = 2_000;
 /** How long a failed message waits for its republish to be confirmed before it is requeued. */
 export const REPUBLISH_CONFIRM_TIMEOUT_MS = 5_000;
+/** What a handler knows about the message besides the event (feature 005). */
+export interface EventMeta {
+  /** The request id of the change that produced the event (FR-013 of feature 004). */
+  correlationId: string | null;
+}
+
 export const ATTEMPT_HEADER = 'x-attempt';
 export const ERROR_HEADER = 'x-error';
 
@@ -94,6 +100,7 @@ export abstract class EventConsumer
   protected abstract handle(
     event: EventEnvelope,
     tx: Prisma.TransactionClient,
+    meta: EventMeta,
   ): Promise<void>;
 
   onApplicationBootstrap(): void {
@@ -133,14 +140,17 @@ export abstract class EventConsumer
    * Runs the inbox transaction for one event: the first time it applies the
    * effect, after that it changes nothing (FR-007).
    */
-  async process(event: EventEnvelope): Promise<ProcessResult> {
+  async process(
+    event: EventEnvelope,
+    meta: EventMeta = { correlationId: null },
+  ): Promise<ProcessResult> {
     return this.prisma.$transaction(async (tx) => {
       const inserted = await tx.$executeRaw`
         INSERT INTO processed_events (consumer, event_id)
         VALUES (${this.topology.name}, ${event.id}::uuid)
         ON CONFLICT DO NOTHING`;
       if (inserted === 0) return 'duplicate' as const;
-      await this.handle(event, tx);
+      await this.handle(event, tx, meta);
       return 'processed' as const;
     });
   }
@@ -172,7 +182,9 @@ export abstract class EventConsumer
       attempt,
     };
     try {
-      const result = await this.process(parseEnvelope(message.content));
+      const result = await this.process(parseEnvelope(message.content), {
+        correlationId: context.correlationId ?? null,
+      });
       channel.ack(message);
       if (result === 'duplicate')
         this.logger.debug({ msg: 'Duplicate event ignored', ...context });

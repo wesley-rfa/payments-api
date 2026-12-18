@@ -474,3 +474,72 @@ One entry per relevant decision: context, decision, alternatives, consequence. N
 - **Decision:** Every 10 minutes a job deletes, in batches of 1,000, events published more than 7 days ago and inbox records older than 7 days. Unpublished events are never deleted. On shutdown the relay and the consumers wait at most 2 s each for work in progress; anything cut short is sent again later.
 - **Why 7 days:** much longer than any retry or redelivery, so a duplicate can never arrive after its inbox record is gone.
 - **Consequence:** Shutdown stays under the 20 s watchdog (decision 046).
+
+## 056 — Webhook signing secrets are encrypted, not hashed
+
+- **Context:** API keys are stored only as hashes (decision 018): the API only has to compare them. A webhook secret is different: the API must read it to sign every request.
+- **Decision:** The secret (`whsec_` + 32 random bytes) is shown once, on creation and rotation, and stored encrypted with AES-256-GCM under `WEBHOOK_SECRET_KEY` (a 32-byte key from the environment, refused if missing). The stored value is `v1.<iv>.<tag>.<ciphertext>`; the endpoint id is "additional authenticated data", so a ciphertext copied to another endpoint's row does not decrypt. Deleting an endpoint wipes its ciphertext. Idempotent replays of creation and rotation answer `secret: null`, so the stored response never holds the secret.
+- **Alternatives:** Plain text in the database (a dump leaks every secret); a KMS or Vault (the right answer in production, out of scope here); hashing (impossible: we need the secret back).
+- **Guards:** the IV and the 16-byte tag lengths are checked before decrypting, and the app refuses to start in production with the example key of `.env.example`.
+- **Consequence:** A database dump alone cannot forge webhooks. Losing `WEBHOOK_SECRET_KEY` means every endpoint must rotate its secret. `v1.` leaves room for key rotation later.
+
+## 057 — Webhook URLs: HTTPS, no private addresses, checked again on every attempt (SSRF)
+
+- **Context:** A webhook makes our server call a URL that a merchant typed. Without care, a merchant could make us call `169.254.169.254` (cloud metadata), `localhost` or the internal network: Server-Side Request Forgery.
+- **Decision:** On registration and update the URL must be `https:`, absolute, without user, password or fragment, at most 2,048 characters, and must not be `localhost`, `*.localhost` or an IP literal in a blocked range (loopback, private, link-local, CGNAT, multicast, reserved, and the IPv6 forms that can carry such an IPv4 address: IPv4-mapped, SIIT, NAT64 including local-use `64:ff9b:1::/48`, 6to4, Teredo; plus the documentation and discard ranges). On every attempt the sender checks the URL again and resolves the host itself: if any address is blocked the attempt fails, and the connection uses exactly the addresses it checked, so a DNS answer cannot change between check and connect (DNS rebinding). As a last guard, the address actually connected to is checked. Redirects are never followed. It uses its own HTTP agent, so a proxy from the environment cannot bypass the checks. Any port is allowed.
+- **Local development:** `WEBHOOK_ALLOW_HTTP` and `WEBHOOK_ALLOWED_PRIVATE_HOSTS` (for example `host.docker.internal`) relax this for a receiver on your machine. The app refuses to start with either set in production.
+- **Alternatives:** Checking only at registration (DNS can change later); a library with an SSRF plugin (a dependency for about 40 lines); an egress proxy (the best answer in real infrastructure, out of scope).
+- **Consequence:** A blocked address is a failed attempt (DNS may be fixed), not an instant death. Logs show the endpoint id, never the URL, which may contain a token.
+
+## 058 — Webhook deliveries are driven by the database, not by broker delays
+
+- **Context:** Feature 004 retries consumers with RabbitMQ delay queues. Webhook retries wait up to hours, merchants must list their deliveries, and a resend needs the original body.
+- **Decision:** RabbitMQ only brings payment events to a second consumer, `webhooks.dispatch`. In its inbox transaction it inserts one `webhook_deliveries` row per endpoint that should get the event: enabled, not deleted, created before the event, and subscribed. The row stores the exact body to send. A worker in every instance sends due rows and records each attempt on the same row.
+- **Alternatives:** One RabbitMQ message per attempt with a delay (RabbitMQ only expires the head of a queue, decision 051, so a 6 h wait would block a 1 min one; and nothing to list); a job library such as BullMQ (another moving part in Redis, which may evict keys).
+- **Consequence:** The table is the source of truth: list, resend and retention are plain queries. Polling every 200 ms costs a cheap indexed query.
+
+## 059 — The delivery worker: slots, leases and a cap per endpoint
+
+- **Decision:** Each instance has `WEBHOOK_CONCURRENCY` (10) slots and claims only as many due rows as it has free slots, so a claimed row never waits in memory. A claim sets a lease (`locked_until` = time limit + 15 s) and a random `lease_token`. The result is written only `WHERE id AND lease_token AND status = 'pending'`, so a late answer from an expired lease, a resend or a cancel always wins over it. At most `WEBHOOK_MAX_IN_FLIGHT_PER_ENDPOINT` (2) deliveries of one endpoint hold a lease at the same time, counted across all instances.
+- **How the cap holds across instances:** claims take a transaction-level advisory lock (`pg_advisory_xact_lock`), so they run one at a time and each sees the leases the previous one took. The claim is one short query, so this costs little.
+- **Why:** one endpoint that hangs for 5 s on every attempt can hold at most 2 slots anywhere; the other endpoints keep their speed (tested: a healthy endpoint gets 12 events in under 5 s while another hangs).
+- **Re-check on the row:** the claim's `UPDATE` repeats `status = 'pending'`, the due time and the free lease on the row it updates. Under READ COMMITTED a row changed after the query started (canceled by a delete, finished by a late result) is read again there and skipped, so a deleted endpoint is never called. Retention re-checks its conditions the same way.
+- **Crash or stop:** if shutdown begins while a claim runs, the claimed rows are given back at once. An attempt cut short is not recorded; its lease expires and it is sent again (at least once). On shutdown the worker waits 1 s, then aborts what is left.
+- **Consequence:** A merchant may receive the same event twice and must deduplicate on the event id (the contract says so).
+
+## 060 — Signature format `t=…,v1=…`
+
+- **Decision:** `Payments-Signature: t=<unix seconds>,v1=<hex HMAC-SHA-256(secret, "<t>.<raw body>")>`, computed on every attempt. Other headers: `Payments-Event-Id`, `Payments-Event-Type`, `Payments-Delivery-Id`, `User-Agent: payments-api-webhooks/1`. The contract shows a Node.js `verify` with `timingSafeEqual` and a 5-minute tolerance; the e2e tests use exactly that function.
+- **Why the timestamp:** a captured request is useless after 5 minutes (replay protection). The body in the HMAC detects any change. `v1` lets a new scheme be added next to the old one.
+- **Alternatives:** HMAC of the body only (replayable forever); asymmetric signatures (heavier for merchants, no benefit when each merchant has its own secret).
+
+## 061 — Retry schedule: exponential backoff with equal jitter
+
+- **Decision:** After failed attempt `n` wait `min(base × 2^(n-1), max)`, then pick a random time between half and all of it. Defaults: base 60 s, max 6 h, 10 attempts, so the nine waits add up to about 4.3 to 8.5 hours. Success is any `2xx` within 5 s, from connection to the last byte read (at most 64 KiB of the answer is read). Anything else fails: other statuses, redirects, timeouts, connection or TLS errors.
+- **Why jitter:** when a merchant's server comes back, its retries arrive spread out instead of all at the same second.
+- **Consequence:** All of it is configuration, so tests and the quickstart run the schedule in seconds.
+
+## 062 — A dead delivery is the webhook dead-letter queue
+
+- **Decision:** After the last attempt the delivery becomes `dead`, keeps its last status code or error, and is never tried again on its own. The merchant sees it in `GET /v1/webhook-endpoints/:id/deliveries` and can send it again with `POST /v1/webhook-deliveries/:id/retry` (`202`): attempts start from zero. Only `delivered` or `dead` can be resent; `pending` answers `409 WEBHOOK_DELIVERY_NOT_RETRYABLE`. The resend is one conditional `UPDATE`, so two at once cannot both succeed.
+- **Alternatives:** A separate RabbitMQ DLQ (merchants cannot see it); deleting failed deliveries (lost forever).
+- **Consequence:** The merchant can fix their server and recover every missed event without help.
+
+## 063 — Endpoints: soft delete, `*` subscriptions, a limit of 10 under a lock
+
+- **Soft delete:** deleting an endpoint marks `deleted_at`, wipes its secret and cancels its pending deliveries in the same transaction; its history stays until retention removes it. The dispatcher reads endpoints `FOR SHARE`, so a delete waits for an insert in progress (and then cancels it) or is seen by it.
+- **Subscriptions:** `["*"]` (the default) or 1 to 5 explicit types. `*` also receives types added later, such as refunds in feature 006.
+- **Limit:** at most 10 endpoints per merchant (a technical limit; open question 19). The check runs under a per-merchant advisory lock, so two creations at the same time cannot make 11. An advisory lock keeps the webhooks module from locking the merchants table (module boundaries).
+- **Rotation:** replaces the secret at once, like API keys (decision 025); a grace period is open question 18.
+- **Known limit:** "created before the event" compares the endpoint's `created_at` (database clock) with the event's `occurredAt` (application clock). A few milliseconds of clock skew can decide whether an endpoint registered at the same moment as a payment change gets that event.
+
+## 064 — Retention of webhook deliveries
+
+- **Decision:** Every 10 minutes a job deletes, in batches of 1,000, delivered, dead and canceled deliveries last changed more than 30 days ago, and cancels any pending delivery whose endpoint is deleted (a safety net). Pending deliveries are never deleted.
+- **Consequence:** The table stays small; 30 days is a technical default (open question 19).
+
+## 065 — Tests do not read the developer's webhook settings
+
+- **Context:** The config module reads `.env`. Turning on `WEBHOOK_ALLOW_HTTP` locally for the quickstart made a production-mode test refuse to start.
+- **Decision:** The shared test environment pins `WEBHOOK_ALLOW_HTTP=false` and an empty `WEBHOOK_ALLOWED_PRIVATE_HOSTS`; files that need a local receiver turn them on. Webhook e2e files that run the worker use their own database and broker (decision 054).
+- **Consequence:** The suites give the same result whatever is in a developer's `.env`.

@@ -1,0 +1,28 @@
+meta {
+  name: List the endpoint deliveries
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/v1/webhook-endpoints/{{endpointId}}/deliveries
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+script:post-response {
+  if (res.body.data.length > 0) bru.setVar("deliveryId", res.body.data[0].id);
+}
+
+assert {
+  res.status: eq 200
+  res.body.data[0].eventType: eq payment.created
+}
+
+docs {
+  `status` is pending, delivered, dead or canceled; `nextAttemptAt` is set only while pending. A dead or delivered delivery can be sent again with POST /v1/webhook-deliveries/:id/retry.
+}

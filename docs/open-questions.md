@@ -102,3 +102,31 @@ Product or ownership questions the agent must not decide alone. Add the answer a
 - **Question:** Should events be kept longer (an events API, audits), and should read models be rebuildable from payment history?
 - **Default until answered:** 7-day technical retention; no retroactive events; no rebuild.
 - **Status:** open
+
+## 17. Automatically disabling a failing webhook endpoint
+
+- **Context:** Feature 005 retries each delivery for hours and then marks it dead, but an endpoint that is gone for good keeps receiving new deliveries that will all die.
+- **Question:** Should an endpoint be disabled automatically (for example after several days of only dead deliveries), and should the merchant be told by email?
+- **Default until answered:** Never disabled automatically; dead deliveries are visible in the delivery history.
+- **Status:** open
+
+## 18. Grace period when rotating a webhook secret
+
+- **Context:** Rotating a webhook secret replaces it at once (like API keys, decision 025), so a merchant that deploys the new secret a minute later rejects webhooks for that minute (they are retried).
+- **Question:** Should both secrets sign webhooks for a period after rotation (two `v1` signatures in the header), and for how long?
+- **Default until answered:** Immediate replacement; retries cover the gap.
+- **Status:** open
+
+## 19. Webhook endpoint limits and delivery history retention
+
+- **Context:** Feature 005 allows at most 10 endpoints per merchant and keeps finished deliveries for 30 days, both as technical limits.
+- **Question:** Do merchants need more endpoints, plan-based limits, or a longer delivery history?
+- **Default until answered:** 10 endpoints, 30 days.
+- **Status:** open
+
+## 20. Events missed while a webhook endpoint is disabled
+
+- **Context:** Feature 005 creates no deliveries for an endpoint while it is disabled; enabling it again does not send the events that happened in between.
+- **Question:** Should merchants be able to replay the events of a period (for example "since I disabled it"), as some providers allow?
+- **Default until answered:** Missed events are not sent; merchants can read payments through the API.
+- **Status:** open

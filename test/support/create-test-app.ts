@@ -5,6 +5,8 @@ import { inject } from 'vitest';
 
 /** Random operator key for this test run; never a real credential. */
 export const TEST_OPERATOR_KEY = `test-operator-${randomBytes(24).toString('hex')}`;
+/** Random key that encrypts webhook secrets in this test run. */
+export const TEST_WEBHOOK_SECRET_KEY = randomBytes(32).toString('base64');
 
 /** Environment for an app under test, pointing at the shared containers. */
 export function testEnv(
@@ -27,6 +29,12 @@ export function testEnv(
     // files turn them on against their own isolated stack.
     OUTBOX_RELAY_ENABLED: 'false',
     EVENT_CONSUMERS_ENABLED: 'false',
+    WEBHOOK_WORKER_ENABLED: 'false',
+    WEBHOOK_SECRET_KEY: TEST_WEBHOOK_SECRET_KEY,
+    // Pinned so a developer's .env (read by the config module) cannot change
+    // what the suites expect; files that need them on say so.
+    WEBHOOK_ALLOW_HTTP: 'false',
+    WEBHOOK_ALLOWED_PRIVATE_HOSTS: '',
     ...overrides,
   };
 }

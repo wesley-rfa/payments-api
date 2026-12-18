@@ -30,7 +30,8 @@ describe('Database migrations (e2e)', () => {
       WHERE table_schema = 'public'
         AND table_name IN ('merchants', 'api_keys', 'payments', 'idempotency_keys',
                            'payment_events', 'fake_provider_operations', 'outbox_events',
-                           'processed_events', 'payment_summary_entries')
+                           'processed_events', 'payment_summary_entries',
+                           'webhook_endpoints', 'webhook_deliveries')
       ORDER BY table_name`;
     expect(rows.map((r) => r.table_name)).toEqual([
       'api_keys',
@@ -42,7 +43,105 @@ describe('Database migrations (e2e)', () => {
       'payment_summary_entries',
       'payments',
       'processed_events',
+      'webhook_deliveries',
+      'webhook_endpoints',
     ]);
+  });
+
+  describe('webhook constraints (feature 005)', () => {
+    const merchantId = async () =>
+      (
+        await app.get(PrismaService).merchant.create({
+          data: { name: 'Hooks', email: `hooks-${randomUUID()}@example.test` },
+        })
+      ).id;
+    const insertEndpoint = async (fields: Record<string, unknown> = {}) => {
+      const row = {
+        id: randomUUID(),
+        eventTypes: ['*'],
+        status: 'enabled',
+        secret: 'v1.a.b.c',
+        deleted: false,
+        ...fields,
+      };
+      await app.get(PrismaService).$executeRaw`
+        INSERT INTO webhook_endpoints (id, merchant_id, url, event_types, status, secret_ciphertext,
+                                       updated_at, deleted_at)
+        VALUES (${row.id}::uuid, ${await merchantId()}::uuid, 'https://shop.example/hooks',
+                ${row.eventTypes}::text[], ${row.status}, ${row.secret}, now(),
+                CASE WHEN ${row.deleted} THEN now() END)`;
+      return row.id;
+    };
+    const insertDelivery = async (fields: Record<string, unknown> = {}) => {
+      const endpointId = await insertEndpoint();
+      const row = {
+        status: 'pending',
+        attempts: 0,
+        code: null as number | null,
+        delivered: false,
+        locked: false,
+        token: null as string | null,
+        ...fields,
+      };
+      return app.get(PrismaService).$executeRaw`
+        INSERT INTO webhook_deliveries (id, endpoint_id, merchant_id, event_id, event_type, body,
+                                        status, attempts, last_status_code, delivered_at,
+                                        locked_until, lease_token, updated_at)
+        SELECT ${randomUUID()}::uuid, id, merchant_id, ${randomUUID()}::uuid, 'payment.created', '{}',
+               ${row.status}, ${row.attempts}::int, ${row.code}::int,
+               CASE WHEN ${row.delivered} THEN now() END,
+               CASE WHEN ${row.locked} THEN now() END, ${row.token}::uuid, now()
+        FROM webhook_endpoints WHERE id = ${endpointId}::uuid`;
+    };
+
+    it('accepts valid endpoints and deliveries', async () => {
+      await expect(insertEndpoint()).resolves.toBeDefined();
+      await expect(
+        insertEndpoint({ eventTypes: ['payment.created', 'payment.captured'] }),
+      ).resolves.toBeDefined();
+      await expect(
+        insertEndpoint({ deleted: true, secret: '' }),
+      ).resolves.toBeDefined();
+      await expect(insertDelivery()).resolves.toBe(1);
+      await expect(
+        insertDelivery({ status: 'delivered', delivered: true, code: 204 }),
+      ).resolves.toBe(1);
+      await expect(
+        insertDelivery({ locked: true, token: randomUUID() }),
+      ).resolves.toBe(1);
+    });
+
+    it.each([
+      [{ status: 'paused' }, 'webhook_endpoints_status_check'],
+      [{ eventTypes: [] }, 'webhook_endpoints_event_types_check'],
+      [
+        { eventTypes: ['*', 'payment.created'] },
+        'webhook_endpoints_event_types_check',
+      ],
+      [
+        { eventTypes: ['payment.refunded'] },
+        'webhook_endpoints_event_types_check',
+      ],
+      [
+        { eventTypes: ['payment.created', 'payment.created'] },
+        'webhook_endpoints_event_types_check',
+      ],
+      [{ secret: 'plain-secret' }, 'webhook_endpoints_secret_check'],
+      [{ deleted: true }, 'webhook_endpoints_secret_check'],
+    ])('rejects the endpoint %o', async (fields, check) => {
+      await expect(insertEndpoint(fields)).rejects.toThrow(new RegExp(check));
+    });
+
+    it.each([
+      [{ status: 'sent' }, 'webhook_deliveries_status_check'],
+      [{ attempts: -1 }, 'webhook_deliveries_attempts_check'],
+      [{ code: 99 }, 'webhook_deliveries_last_status_code_check'],
+      [{ status: 'delivered' }, 'webhook_deliveries_delivered_check'],
+      [{ delivered: true }, 'webhook_deliveries_delivered_check'],
+      [{ locked: true }, 'webhook_deliveries_lease_check'],
+    ])('rejects the delivery %o', async (fields, check) => {
+      await expect(insertDelivery(fields)).rejects.toThrow(new RegExp(check));
+    });
   });
 
   describe('outbox and summary constraints (feature 004)', () => {

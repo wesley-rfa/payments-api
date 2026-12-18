@@ -1,0 +1,40 @@
+meta {
+  name: Create a payment (sends payment.created)
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/v1/payments
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+headers {
+  Idempotency-Key: {{webhookPaymentKey}}
+}
+
+body:json {
+  {
+    "amount": 2500,
+    "currency": "USD",
+    "description": "Webhook demo"
+  }
+}
+
+script:pre-request {
+  bru.setVar("webhookPaymentKey", `webhook-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+}
+
+script:post-response {
+  // Gives the relay, the dispatcher and the worker a moment.
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+}
+
+assert {
+  res.status: eq 201
+}

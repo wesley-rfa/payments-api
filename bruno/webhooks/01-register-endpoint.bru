@@ -1,0 +1,36 @@
+meta {
+  name: Register a webhook endpoint
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/v1/webhook-endpoints
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+body:json {
+  {
+    "url": "{{webhookUrl}}"
+  }
+}
+
+script:post-response {
+  bru.setVar("endpointId", res.body.id);
+  bru.setVar("webhookSecret", res.body.secret);
+}
+
+assert {
+  res.status: eq 201
+  res.body.secret: startsWith whsec_
+  res.body.status: eq enabled
+}
+
+docs {
+  The secret is shown here and on rotation only. A local http URL needs WEBHOOK_ALLOW_HTTP=true and WEBHOOK_ALLOWED_PRIVATE_HOSTS=host.docker.internal in .env (see the feature 005 quickstart); start a receiver with `node test/support/receiver-cli.mjs 4000`.
+}

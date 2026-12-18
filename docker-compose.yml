@@ -79,6 +79,11 @@ services:
       LOG_PRETTY: 'false'
       # Required: comes from .env (cp .env.example .env); no built-in default.
       OPERATOR_API_KEY: ${OPERATOR_API_KEY:?set OPERATOR_API_KEY in .env (cp .env.example .env)}
+      WEBHOOK_SECRET_KEY: ${WEBHOOK_SECRET_KEY:?set WEBHOOK_SECRET_KEY in .env (cp .env.example .env)}
+    # Lets local webhook receivers on the host be reached as host.docker.internal
+    # (also on Linux), when WEBHOOK_ALLOWED_PRIVATE_HOSTS lists it.
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
     ports:
       - '3100:3100'
     depends_on:
