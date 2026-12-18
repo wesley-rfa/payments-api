@@ -135,7 +135,7 @@ description: "Task list for 000-project-foundation"
 
 ## Phase 9: Polish & cross-cutting
 
-- [ ] T036 Record decisions in docs/decisions.md (Zod validation, Problem Details filter + custom validation pipe, request-id before body parser, nestjs-pino, ioredis/amqplib with reconnect, shutdown owned by main.ts, Vitest projects + Testcontainers, Express kept, ports 5434/6381, constitution deviations IV/V/VI/VII) and update specs/README.md status
+- [X] T036 Record decisions in docs/decisions.md (Zod validation, Problem Details filter + custom validation pipe, request-id before body parser, nestjs-pino, ioredis/amqplib with reconnect, shutdown owned by main.ts, Vitest projects + Testcontainers, Express kept, ports 5434/6381, constitution deviations IV/V/VI/VII) and update specs/README.md status
 - [ ] T037 Run quickstart.md end to end and verify the criteria without automated tests: SC-001 (time `docker compose up` to ready), SC-007 (CI duration on the PR), SC-008 (README → first request); confirm `npm run test:cov` meets the threshold; fix anything that diverges
 
 ---
