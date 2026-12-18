@@ -14,13 +14,14 @@ import {
   RefundRepository,
 } from './domain/ports.js';
 import { PaymentsController } from './http/payments.controller.js';
+import { RefundsController } from './http/refunds.controller.js';
 import { PrismaPaymentRepository } from './infrastructure/prisma-payment.repository.js';
 import { PrismaRefundRepository } from './infrastructure/prisma-refund.repository.js';
 import { ProviderClient } from './infrastructure/provider-client.js';
 
 @Module({
   imports: [FakeProviderModule],
-  controllers: [PaymentsController],
+  controllers: [PaymentsController, RefundsController],
   providers: [
     CreatePayment,
     GetPayment,

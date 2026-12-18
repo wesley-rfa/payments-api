@@ -29,11 +29,14 @@ export const toProviderPayment = (payment: Payment): ProviderPayment => ({
  */
 export function toTransitionError(error: unknown): unknown {
   if (error instanceof InvalidTransitionError) {
-    return new AppException(
-      'PAYMENT_INVALID_TRANSITION',
-      { currentStatus: error.currentStatus, action: error.action },
-      { cause: error },
-    );
+    const details = {
+      currentStatus: error.currentStatus,
+      action: error.action,
+    };
+    return new AppException('PAYMENT_INVALID_TRANSITION', details, {
+      cause: error,
+      details,
+    });
   }
   if (error instanceof ProviderUnavailableError) {
     return new AppException(

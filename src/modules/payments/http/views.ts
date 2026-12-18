@@ -1,5 +1,6 @@
 import type { Payment } from '../domain/payment.js';
 import type { PaymentEvent } from '../domain/payment-event.js';
+import { type RefundSnapshot, toRefundSnapshot } from '../domain/refund.js';
 import {
   type PaymentSnapshot,
   toPaymentSnapshot,
@@ -32,3 +33,7 @@ export const toPaymentEventView = (event: PaymentEvent): PaymentEventView => ({
   amount: event.amount,
   occurredAt: event.occurredAt.toISOString(),
 });
+
+/** A refund as merchants see it: the same snapshot refund events carry. */
+export type RefundView = RefundSnapshot;
+export const toRefundView = toRefundSnapshot;
