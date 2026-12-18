@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { FakeProviderModule } from '../fake-provider/fake-provider.module.js';
 import { ConfirmPayment } from './application/confirm-payment.js';
 import { CreatePayment } from './application/create-payment.js';
+import { CreateRefund } from './application/create-refund.js';
+import { FinishRefund } from './application/finish-refund.js';
 import { CancelPayment, CapturePayment } from './application/settle-payment.js';
 import { GetPayment } from './application/get-payment.js';
 import { ListPaymentEvents } from './application/list-payment-events.js';
@@ -27,6 +29,8 @@ import { ProviderClient } from './infrastructure/provider-client.js';
     CapturePayment,
     CancelPayment,
     ListPaymentEvents,
+    CreateRefund,
+    FinishRefund,
     { provide: PaymentRepository, useClass: PrismaPaymentRepository },
     { provide: PaymentProvider, useClass: ProviderClient },
     { provide: RefundRepository, useClass: PrismaRefundRepository },

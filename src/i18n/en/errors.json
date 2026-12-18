@@ -59,6 +59,10 @@
     "title": "Invalid payment transition",
     "detail": "A payment in status {currentStatus} does not allow the action {action}."
   },
+  "REFUND_EXCEEDS_REFUNDABLE": {
+    "title": "Refund above the refundable amount",
+    "detail": "The refund exceeds what can still be refunded for this payment: at most {refundableAmount} (in minor units)."
+  },
   "WEBHOOK_URL_NOT_ALLOWED": {
     "title": "Webhook URL not allowed",
     "detail": "The webhook URL cannot be used: {reason}. Use a public HTTPS URL."
