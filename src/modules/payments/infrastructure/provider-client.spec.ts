@@ -23,6 +23,7 @@ function setup(timeoutMs = 50, maxRetries = 2) {
     authorize: vi.fn(),
     capture: vi.fn(),
     void: vi.fn(),
+    refund: vi.fn(),
   };
   const config = {
     get: (key: string) =>
@@ -161,6 +162,66 @@ describe('ProviderClient', () => {
     await expect(client.void(PAYMENT)).rejects.toMatchObject({
       reason: 'authorization already captured',
       settledAs: 'captured',
+    });
+  });
+
+  describe('refund (feature 006)', () => {
+    const REFUND = { id: 'ref-1', amount: 400 };
+
+    it('refunds with the refund id as key and the refund amount', async () => {
+      const { fake, client } = setup();
+      fake.refund.mockResolvedValue({
+        outcome: 'succeeded',
+        reference: 'op-9',
+      });
+      await expect(client.refund(PAYMENT, REFUND)).resolves.toEqual({
+        outcome: 'succeeded',
+        reference: 'op-9',
+      });
+      expect(fake.refund).toHaveBeenCalledWith({
+        idempotencyKey: 'ref-1:refund',
+        paymentReference: 'pay-1',
+        amount: 400,
+        currency: 'BRL',
+      });
+    });
+
+    it('passes a decline through', async () => {
+      const { fake, client } = setup();
+      fake.refund.mockResolvedValue({ outcome: 'declined', reference: 'op-9' });
+      await expect(client.refund(PAYMENT, REFUND)).resolves.toEqual({
+        outcome: 'declined',
+        reference: 'op-9',
+      });
+    });
+
+    it('retries unavailable answers only, then gives up as unavailable', async () => {
+      const { fake, client, waits } = setup();
+      fake.refund.mockRejectedValue(new FakeProviderUnavailableError());
+      await expect(client.refund(PAYMENT, REFUND)).rejects.toEqual(
+        new ProviderUnavailableError('unavailable'),
+      );
+      expect(fake.refund).toHaveBeenCalledTimes(3);
+      expect(waits).toHaveLength(2);
+    });
+
+    it('reports a timeout without retrying', async () => {
+      const { fake, client } = setup(10);
+      fake.refund.mockReturnValue(new Promise(() => undefined));
+      await expect(client.refund(PAYMENT, REFUND)).rejects.toEqual(
+        new ProviderUnavailableError('timeout'),
+      );
+      expect(fake.refund).toHaveBeenCalledTimes(1);
+    });
+
+    it('turns a refusal into ProviderRejectedError', async () => {
+      const { fake, client } = setup();
+      fake.refund.mockRejectedValue(
+        new FakeProviderRejectedError('refund exceeds the captured amount'),
+      );
+      await expect(client.refund(PAYMENT, REFUND)).rejects.toBeInstanceOf(
+        ProviderRejectedError,
+      );
     });
   });
 });

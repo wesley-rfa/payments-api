@@ -1,6 +1,7 @@
 import type { FailureCode, NewPayment, Payment } from './payment.js';
 import type { PaymentEvent } from './payment-event.js';
 import type { Transition } from './payment-state-machine.js';
+import type { Refund, RefundFailureCode, RefundRequest } from './refund.js';
 
 /** A payment locked for one transition (research R2). */
 export interface LockedPayment {
@@ -89,6 +90,15 @@ export class ProviderRejectedError extends Error {
   }
 }
 
+export interface ProviderRefund {
+  id: string;
+  amount: number;
+}
+
+export type RefundResult =
+  | { outcome: 'succeeded'; reference: string }
+  | { outcome: 'declined'; reference: string };
+
 export interface ProviderPayment {
   id: string;
   amount: number;
@@ -109,4 +119,70 @@ export abstract class PaymentProvider {
 
   /** Releases any authorization for the payment; a no-op when there is none. */
   abstract void(payment: ProviderPayment): Promise<void>;
+
+  /**
+   * Gives `refund.amount` of a captured payment back (feature 006). The key is
+   * the refund's id, so retries of one refund never refund twice.
+   */
+  abstract refund(
+    payment: ProviderPayment,
+    refund: ProviderRefund,
+  ): Promise<RefundResult>;
+}
+
+/** What reserving a refund found (feature 006, research R1 and R7). */
+export type RefundReservation =
+  | { kind: 'payment_not_found' }
+  /** The key already made this refund: answer it as it is now. */
+  | { kind: 'existing'; refund: Refund }
+  /** The key was used for another request. */
+  | { kind: 'key_mismatch' }
+  /** A new pending refund, leased to this request. */
+  | { kind: 'reserved'; refund: Refund; leaseToken: string };
+
+export interface RefundLease {
+  refund: Refund;
+  leaseToken: string;
+}
+
+/** A finished attempt, as the repository records it (research R5). */
+export type RefundFinish =
+  | { kind: 'succeed'; providerReference: string }
+  | { kind: 'fail'; failureCode: RefundFailureCode; lastError: string | null }
+  | { kind: 'retry'; delayMs: number; lastError: 'unavailable' | 'timeout' };
+
+/** Refunds, and the payment changes they cause, under the payment's lock. */
+export abstract class RefundRepository {
+  /**
+   * Checks and reserves a refund in one transaction with the payment locked.
+   * Throws `InvalidTransitionError` when the payment is not captured and
+   * `RefundExceedsRefundableError` when the amount does not fit.
+   */
+  abstract reserve(
+    merchantId: string,
+    paymentId: string,
+    idempotencyKey: string,
+    request: RefundRequest,
+    leaseMs: number,
+  ): Promise<RefundReservation>;
+
+  /**
+   * Records one attempt's end, only if the refund is still pending and still
+   * leased with `leaseToken`; otherwise changes nothing. Returns the refund as
+   * it is afterwards.
+   */
+  abstract finish(lease: RefundLease, outcome: RefundFinish): Promise<Refund>;
+
+  /** Leases up to `limit` pending refunds whose next attempt is due. */
+  abstract claimDue(limit: number, leaseMs: number): Promise<RefundLease[]>;
+
+  abstract findById(merchantId: string, id: string): Promise<Refund | null>;
+
+  /** Newest first, before the cursor; null when the payment is not the merchant's. */
+  abstract listForPayment(
+    merchantId: string,
+    paymentId: string,
+    beforeId: string | null,
+    limit: number,
+  ): Promise<Refund[] | null>;
 }

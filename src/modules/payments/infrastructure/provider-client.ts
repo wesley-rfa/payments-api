@@ -12,11 +12,13 @@ import {
   type AuthorizeResult,
   PaymentProvider,
   type ProviderPayment,
+  type ProviderRefund,
   ProviderRejectedError,
+  type RefundResult,
   ProviderUnavailableError,
 } from '../domain/ports.js';
 
-type Operation = 'authorize' | 'capture' | 'void';
+type Operation = 'authorize' | 'capture' | 'void' | 'refund';
 
 class TimeLimitExceeded extends Error {}
 
@@ -88,6 +90,19 @@ export class ProviderClient extends PaymentProvider {
     await this.call('void', payment, (request) => this.provider.void(request));
   }
 
+  async refund(
+    payment: ProviderPayment,
+    refund: ProviderRefund,
+  ): Promise<RefundResult> {
+    const answer = await this.call(
+      'refund',
+      { ...payment, amount: refund.amount },
+      (request) => this.provider.refund(request),
+      { idempotencyKey: `${refund.id}:refund`, refundId: refund.id },
+    );
+    return { outcome: answer.outcome, reference: answer.reference };
+  }
+
   private async call<T>(
     operation: Operation,
     payment: ProviderPayment,
@@ -97,16 +112,21 @@ export class ProviderClient extends PaymentProvider {
       amount: number;
       currency: string;
     }) => Promise<T>,
+    options: { idempotencyKey?: string; refundId?: string } = {},
   ): Promise<T> {
     const request = {
-      idempotencyKey: `${payment.id}:${operation}`,
+      idempotencyKey: options.idempotencyKey ?? `${payment.id}:${operation}`,
       paymentReference: payment.id,
       amount: payment.amount,
       currency: payment.currency,
     };
     const timeoutMs = this.config.get('PROVIDER_TIMEOUT_MS');
     const maxRetries = this.config.get('PROVIDER_MAX_RETRIES');
-    const log = { paymentId: payment.id, operation };
+    const log = {
+      paymentId: payment.id,
+      operation,
+      ...(options.refundId ? { refundId: options.refundId } : {}),
+    };
 
     for (let attempt = 1; ; attempt += 1) {
       try {

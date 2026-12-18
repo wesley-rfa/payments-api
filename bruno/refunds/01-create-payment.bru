@@ -1,0 +1,35 @@
+meta {
+  name: Create a payment to refund
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/v1/payments
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+headers {
+  Idempotency-Key: {{refundPaymentKey}}
+}
+
+body:json {
+  { "amount": 1000, "currency": "BRL" }
+}
+
+script:pre-request {
+  bru.setVar("refundPaymentKey", `order-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+}
+
+script:post-response {
+  bru.setVar("refundPaymentId", res.body.id);
+}
+
+assert {
+  res.status: eq 201
+}

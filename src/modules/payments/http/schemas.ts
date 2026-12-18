@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { TEST_PAYMENT_METHODS } from '../../fake-provider/test-tokens.js';
 import { CURRENCIES, MAX_AMOUNT, MIN_AMOUNT } from '../domain/money.js';
+import { REFUND_REASONS } from '../domain/refund.js';
 
 export const MAX_DESCRIPTION_LENGTH = 255;
 export const MAX_METADATA_KEYS = 20;
@@ -65,3 +66,19 @@ export const confirmPaymentSchema = z.strictObject({
 });
 
 export type ConfirmPaymentBody = z.infer<typeof confirmPaymentSchema>;
+
+/**
+ * Body of `POST /v1/payments/:id/refunds` (feature 006). Optional: no body, or
+ * no amount, refunds everything still refundable.
+ */
+export const createRefundSchema = z
+  .strictObject({
+    amount: z.int().min(MIN_AMOUNT).max(MAX_AMOUNT).optional(),
+    reason: z.enum(REFUND_REASONS).optional(),
+  })
+  .optional()
+  .transform((body) => body ?? {});
+
+export type CreateRefundBody = z.infer<typeof createRefundSchema>;
+
+export const refundIdSchema = z.uuid();

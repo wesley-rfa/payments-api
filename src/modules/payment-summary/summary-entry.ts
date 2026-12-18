@@ -7,6 +7,7 @@ export const SUMMARY_STATUSES = [
   'captured',
   'failed',
   'canceled',
+  'refunded',
 ] as const;
 
 export type SummaryCurrency = (typeof SUMMARY_CURRENCIES)[number];
@@ -19,6 +20,8 @@ export interface SummaryEntry {
   currency: SummaryCurrency;
   amount: number;
   status: SummaryStatus;
+  /** Sum of succeeded refunds; 0 for events published before feature 006. */
+  refundedAmount: number;
   sequence: number;
 }
 
@@ -54,12 +57,22 @@ export function toSummaryEntry(event: EventEnvelope): SummaryEntry {
     throw new UnusableEventError('amount must be a positive integer');
   if (!isOneOf(SUMMARY_STATUSES, payment.status))
     throw new UnusableEventError('unknown status');
+  const refundedAmount = payment.refundedAmount ?? 0;
+  if (
+    !Number.isSafeInteger(refundedAmount) ||
+    (refundedAmount as number) < 0 ||
+    (refundedAmount as number) > (payment.amount as number)
+  )
+    throw new UnusableEventError(
+      'refundedAmount must be between 0 and the amount',
+    );
   return {
     paymentId: payment.id,
     merchantId: event.merchantId,
     currency: payment.currency,
     amount: payment.amount as number,
     status: payment.status,
+    refundedAmount: refundedAmount as number,
     sequence: event.sequence,
   };
 }

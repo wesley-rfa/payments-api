@@ -12,14 +12,21 @@ export type ErrorParams = Record<string, string | number>;
 export class AppException extends HttpException {
   /** Seconds for the `Retry-After` header, when the client should retry later. */
   readonly retryAfterSeconds?: number;
+  /** Values the client can act on, sent as `details` in the response. */
+  readonly details?: Record<string, string | number>;
 
   constructor(
     readonly code: ErrorCode,
     readonly params: ErrorParams = {},
-    options?: { cause?: unknown; retryAfterSeconds?: number },
+    options?: {
+      cause?: unknown;
+      retryAfterSeconds?: number;
+      details?: Record<string, string | number>;
+    },
   ) {
     super(code, statusOf(code), { cause: options?.cause });
     this.name = 'AppException';
     this.retryAfterSeconds = options?.retryAfterSeconds;
+    this.details = options?.details;
   }
 }

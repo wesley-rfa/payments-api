@@ -1,0 +1,41 @@
+meta {
+  name: Refund part of it
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/v1/payments/{{refundPaymentId}}/refunds
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+headers {
+  Idempotency-Key: {{refundKey}}
+}
+
+body:json {
+  { "amount": 300, "reason": "requested_by_customer" }
+}
+
+script:pre-request {
+  bru.setVar("refundKey", `refund-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+}
+
+script:post-response {
+  bru.setVar("refundId", res.body.id);
+}
+
+assert {
+  res.status: eq 201
+  res.body.status: eq succeeded
+  res.body.amount: eq 300
+}
+
+docs {
+  The Idempotency-Key header is required. 201 when the provider answered; 202 while its answer is unknown (the refund is pending and is finished in the background).
+}

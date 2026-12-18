@@ -29,7 +29,7 @@ describe('Database migrations (e2e)', () => {
     >`SELECT table_name FROM information_schema.tables
       WHERE table_schema = 'public'
         AND table_name IN ('merchants', 'api_keys', 'payments', 'idempotency_keys',
-                           'payment_events', 'fake_provider_operations', 'outbox_events',
+                           'payment_events', 'fake_provider_operations', 'outbox_events', 'refunds',
                            'processed_events', 'payment_summary_entries',
                            'webhook_endpoints', 'webhook_deliveries')
       ORDER BY table_name`;
@@ -43,6 +43,7 @@ describe('Database migrations (e2e)', () => {
       'payment_summary_entries',
       'payments',
       'processed_events',
+      'refunds',
       'webhook_deliveries',
       'webhook_endpoints',
     ]);
@@ -100,6 +101,21 @@ describe('Database migrations (e2e)', () => {
         insertEndpoint({ eventTypes: ['payment.created', 'payment.captured'] }),
       ).resolves.toBeDefined();
       await expect(
+        insertEndpoint({
+          eventTypes: [
+            'payment.created',
+            'payment.authorized',
+            'payment.failed',
+            'payment.captured',
+            'payment.canceled',
+            'payment.refunded',
+            'refund.created',
+            'refund.succeeded',
+            'refund.failed',
+          ],
+        }),
+      ).resolves.toBeDefined();
+      await expect(
         insertEndpoint({ deleted: true, secret: '' }),
       ).resolves.toBeDefined();
       await expect(insertDelivery()).resolves.toBe(1);
@@ -119,7 +135,7 @@ describe('Database migrations (e2e)', () => {
         'webhook_endpoints_event_types_check',
       ],
       [
-        { eventTypes: ['payment.refunded'] },
+        { eventTypes: ['payment.chargeback'] },
         'webhook_endpoints_event_types_check',
       ],
       [
@@ -308,7 +324,7 @@ describe('Database migrations (e2e)', () => {
     });
 
     it.each<[string, string, string | null]>([
-      ['an unknown operation', 'refund', null],
+      ['an unknown operation', 'chargeback', null],
       ['a declined capture', 'capture', 'card_declined'],
     ])(
       'rejects a provider operation with %s',
@@ -322,6 +338,180 @@ describe('Database migrations (e2e)', () => {
         ).rejects.toThrow(/fake_provider_operations_(operation|outcome)_check/);
       },
     );
+  });
+
+  describe('refund constraints (feature 006)', () => {
+    const now = new Date();
+    type Fields = Record<string, unknown>;
+    const capturedPayment = async (fields: Fields = {}) => {
+      const prisma = app.get(PrismaService);
+      const merchant = await prisma.merchant.create({
+        data: {
+          name: 'Refunds',
+          email: `refunds-${randomUUID()}@example.test`,
+        },
+      });
+      return prisma.payment.create({
+        data: {
+          merchantId: merchant.id,
+          amount: 100n,
+          currency: 'BRL',
+          idempotencyKey: randomUUID(),
+          status: 'captured',
+          authorizedAt: now,
+          providerReference: 'ref',
+          capturedAt: now,
+          ...fields,
+        },
+      });
+    };
+    const insertRefund = async (fields: Fields = {}) => {
+      const payment = await capturedPayment();
+      return app.get(PrismaService).refund.create({
+        data: {
+          paymentId: payment.id,
+          merchantId: payment.merchantId,
+          amount: 10n,
+          currency: 'BRL',
+          status: 'pending',
+          idempotencyKey: randomUUID(),
+          ...fields,
+        },
+      });
+    };
+
+    it.each<[string, Fields]>([
+      ['partially refunded', { refundedAmount: 40n }],
+      [
+        'refunded',
+        { status: 'refunded', refundedAmount: 100n, refundedAt: now },
+      ],
+    ])('accepts a consistent %s payment', async (_name, fields) => {
+      await expect(capturedPayment(fields)).resolves.toBeDefined();
+    });
+
+    it.each<[string, Fields, RegExp]>([
+      [
+        'more refunded than the amount',
+        { refundedAmount: 101n },
+        /payments_refunded_amount_check/,
+      ],
+      [
+        'refunded short of the amount',
+        { status: 'refunded', refundedAmount: 99n, refundedAt: now },
+        /payments_refunded_fields_check/,
+      ],
+      [
+        'refunded without refundedAt',
+        { status: 'refunded', refundedAmount: 100n },
+        /payments_refunded_at_check/,
+      ],
+      [
+        'captured but fully refunded',
+        { refundedAmount: 100n },
+        /payments_refunded_fields_check/,
+      ],
+      [
+        'refundedAt on a captured payment',
+        { refundedAt: now },
+        /payments_refunded_at_check/,
+      ],
+      [
+        'refunded without capturedAt',
+        {
+          status: 'refunded',
+          refundedAmount: 100n,
+          refundedAt: now,
+          capturedAt: null,
+        },
+        /payments_captured_fields_check/,
+      ],
+      [
+        'a refunded amount on a canceled payment',
+        { status: 'canceled', canceledAt: now, refundedAmount: 1n },
+        /payments_refunded_status_check/,
+      ],
+    ])('rejects a payment with %s', async (_name, fields, constraint) => {
+      await expect(capturedPayment(fields)).rejects.toThrow(constraint);
+    });
+
+    it.each<[string, Fields]>([
+      ['pending', {}],
+      [
+        'succeeded',
+        { status: 'succeeded', succeededAt: now, reason: 'duplicate' },
+      ],
+      [
+        'failed',
+        { status: 'failed', failureCode: 'refund_declined', failedAt: now },
+      ],
+      ['leased', { lockedUntil: now, leaseToken: randomUUID() }],
+    ])('accepts a consistent %s refund', async (_name, fields) => {
+      await expect(insertRefund(fields)).resolves.toBeDefined();
+    });
+
+    it.each<[string, Fields, RegExp]>([
+      ['a zero amount', { amount: 0n }, /refunds_amount_check/],
+      ['an unknown status', { status: 'reversed' }, /refunds_status_check/],
+      ['an unknown reason', { reason: 'other' }, /refunds_reason_check/],
+      [
+        'failed without a code',
+        { status: 'failed', failedAt: now },
+        /refunds_failed_fields_check/,
+      ],
+      [
+        'an unknown failure code',
+        { status: 'failed', failureCode: 'lost', failedAt: now },
+        /refunds_failure_code_check/,
+      ],
+      [
+        'succeeded without succeededAt',
+        { status: 'succeeded' },
+        /refunds_succeeded_fields_check/,
+      ],
+      ['a lease without a token', { lockedUntil: now }, /refunds_lease_check/],
+      ['an unknown currency', { currency: 'JPY' }, /refunds_currency_check/],
+    ])('rejects a refund with %s', async (_name, fields, constraint) => {
+      await expect(insertRefund(fields)).rejects.toThrow(constraint);
+    });
+
+    it('accepts a refunded history entry only with its refund and amount', async () => {
+      const prisma = app.get(PrismaService);
+      const refund = await insertRefund({
+        status: 'succeeded',
+        succeededAt: now,
+      });
+      const entry = (fields: Fields) =>
+        prisma.paymentEvent.create({
+          data: {
+            paymentId: refund.paymentId,
+            merchantId: refund.merchantId,
+            type: 'refunded',
+            fromStatus: 'captured',
+            toStatus: 'captured',
+            sequence: 10 + Math.floor(Math.random() * 1000),
+            ...fields,
+          },
+        });
+      await expect(
+        entry({ refundId: refund.id, amount: 10n }),
+      ).resolves.toBeDefined();
+      await expect(entry({ refundId: refund.id })).rejects.toThrow(
+        /payment_events_refund_fields_check/,
+      );
+      await expect(
+        entry({ refundId: refund.id, amount: 10n, fromStatus: 'authorized' }),
+      ).rejects.toThrow(/payment_events_refunded_transition_check/);
+    });
+
+    it('accepts refund operations at the provider, declined included', async () => {
+      await expect(
+        app.get(PrismaService).$executeRaw`
+          INSERT INTO fake_provider_operations
+            (id, idempotency_key, operation, payment_reference, amount, currency, outcome, decline_code)
+          VALUES (uuidv7(), ${randomUUID()}, 'refund', ${randomUUID()}::uuid, 100, 'BRL', 'declined', 'refund_declined')`,
+      ).resolves.toBe(1);
+    });
   });
 
   describe('created-event backfill (research R9)', () => {

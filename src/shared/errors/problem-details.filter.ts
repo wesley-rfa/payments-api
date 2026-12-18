@@ -166,6 +166,9 @@ export class ProblemDetailsFilter implements ExceptionFilter {
     };
     const errors = this.fieldErrors(exception, locale);
     if (errors) body.errors = errors;
+    if (exception instanceof AppException && exception.details) {
+      body.details = exception.details;
+    }
 
     // RFC 9110: a 401 must say which authentication scheme to use.
     if (code === 'UNAUTHORIZED') res.setHeader('WWW-Authenticate', 'Bearer');

@@ -31,8 +31,17 @@ describe('toSummaryEntry', () => {
       currency: 'BRL',
       amount: 1999,
       status: 'captured',
+      refundedAmount: 0,
       sequence: 3,
     });
+  });
+
+  it('reads the refunded state of feature 006', () => {
+    expect(
+      toSummaryEntry(
+        event({ ...payment, status: 'refunded', refundedAmount: 1999 }),
+      ),
+    ).toMatchObject({ status: 'refunded', refundedAmount: 1999 });
   });
 
   it.each([
@@ -42,6 +51,12 @@ describe('toSummaryEntry', () => {
     ['a zero amount', { ...payment, amount: 0 }],
     ['a fractional amount', { ...payment, amount: 10.5 }],
     ['an unknown status', { ...payment, status: 'refunded_twice' }],
+    ['a negative refunded amount', { ...payment, refundedAmount: -1 }],
+    ['more refunded than the amount', { ...payment, refundedAmount: 2000 }],
+    [
+      'a refunded amount that is not a number',
+      { ...payment, refundedAmount: '5' },
+    ],
   ])('rejects an event with %s', (_, value) => {
     expect(() => toSummaryEntry(event(value))).toThrow(UnusableEventError);
   });

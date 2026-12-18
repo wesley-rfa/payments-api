@@ -1,0 +1,32 @@
+meta {
+  name: Refund everything left
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/v1/payments/{{refundPaymentId}}/refunds
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+headers {
+  Idempotency-Key: {{refundKey}}
+}
+
+script:pre-request {
+  bru.setVar("refundKey", `refund-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+}
+
+assert {
+  res.status: eq 201
+  res.body.amount: eq 700
+}
+
+docs {
+  No body (or no amount) refunds everything still refundable; the payment becomes refunded.
+}

@@ -12,7 +12,7 @@ const schema = JSON.parse(
   readFileSync(
     join(
       import.meta.dirname,
-      '../../../../specs/004-outbox-and-domain-events/contracts/payment-event.schema.json',
+      '../../../../specs/006-refunds/contracts/payment-event.schema.json',
     ),
     'utf8',
   ),

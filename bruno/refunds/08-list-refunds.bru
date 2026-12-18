@@ -1,0 +1,24 @@
+meta {
+  name: List the payment's refunds
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{baseUrl}}/v1/payments/{{refundPaymentId}}/refunds
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.data.length: eq 2
+}
+
+docs {
+  Newest first, with cursor pagination.
+}

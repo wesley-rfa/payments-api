@@ -59,6 +59,10 @@
     "title": "Transição de pagamento inválida",
     "detail": "Um pagamento com status {currentStatus} não permite a ação {action}."
   },
+  "REFUND_EXCEEDS_REFUNDABLE": {
+    "title": "Estorno acima do valor estornável",
+    "detail": "O estorno passa do que ainda pode ser estornado deste pagamento: no máximo {refundableAmount} (em centavos)."
+  },
   "WEBHOOK_URL_NOT_ALLOWED": {
     "title": "URL de webhook não permitida",
     "detail": "A URL do webhook não pode ser usada: {reason}. Use uma URL HTTPS pública."

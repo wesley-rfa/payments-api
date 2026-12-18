@@ -528,7 +528,7 @@ One entry per relevant decision: context, decision, alternatives, consequence. N
 ## 063 — Endpoints: soft delete, `*` subscriptions, a limit of 10 under a lock
 
 - **Soft delete:** deleting an endpoint marks `deleted_at`, wipes its secret and cancels its pending deliveries in the same transaction; its history stays until retention removes it. The dispatcher reads endpoints `FOR SHARE`, so a delete waits for an insert in progress (and then cancels it) or is seen by it.
-- **Subscriptions:** `["*"]` (the default) or 1 to 5 explicit types. `*` also receives types added later, such as refunds in feature 006.
+- **Subscriptions:** `["*"]` (the default) or 1 to 5 explicit types (1 to 9 since the refund types of feature 006, decision 073). `*` also receives types added later, such as refunds in feature 006.
 - **Limit:** at most 10 endpoints per merchant (a technical limit; open question 19). The check runs under a per-merchant advisory lock, so two creations at the same time cannot make 11. An advisory lock keeps the webhooks module from locking the merchants table (module boundaries).
 - **Rotation:** replaces the secret at once, like API keys (decision 025); a grace period is open question 18.
 - **Known limit:** "created before the event" compares the endpoint's `created_at` (database clock) with the event's `occurredAt` (application clock). A few milliseconds of clock skew can decide whether an endpoint registered at the same moment as a payment change gets that event.
@@ -543,3 +543,74 @@ One entry per relevant decision: context, decision, alternatives, consequence. N
 - **Context:** The config module reads `.env`. Turning on `WEBHOOK_ALLOW_HTTP` locally for the quickstart made a production-mode test refuse to start.
 - **Decision:** The shared test environment pins `WEBHOOK_ALLOW_HTTP=false` and an empty `WEBHOOK_ALLOWED_PRIVATE_HOSTS`; files that need a local receiver turn them on. Webhook e2e files that run the worker use their own database and broker (decision 054).
 - **Consequence:** The suites give the same result whatever is in a developer's `.env`.
+
+## 066 — Refunds: reserve, call the provider, finish (no lock during the call)
+
+- **Context:** A capture happens once per payment, so feature 003 holds the payment's row lock while it calls the provider. Refunds of one payment are many and can arrive at the same time; holding the lock for a provider round trip would queue them all and keep a database connection busy per request.
+- **Decision:** Creating a refund takes three steps. (1) Reserve: with the payment locked, check it is `captured`, compute what is still refundable, insert the refund as `pending` with a lease, and write `refund.created` to the outbox. (2) Call the provider with no transaction open. (3) Finish: lock the payment again and record the answer, but only if the refund is still `pending` and still holds this request's lease.
+- **Alternatives:** Hold the lock during the call (simple, but slow refunds block each other); optimistic concurrency on `refunded_amount` with a retry loop (pending amounts still need a row).
+- **Consequence:** Twenty refunds of one payment at once take milliseconds each under the lock, and exactly the right number succeed (SC-001).
+
+## 067 — A pending refund holds its amount
+
+- **Decision:** Refundable amount = captured amount − succeeded refunds − pending refunds. It is computed under the payment lock, so a refund whose answer is still unknown keeps its money reserved until it ends. A declined or abandoned refund gives its amount back.
+- **Why:** Without counting pending refunds, a refund whose provider call timed out (and may have gone through) could be refunded again by another request.
+- **Second guard:** The simulated provider also refuses a refund above what it captured, as a real provider would.
+- **Consequence:** The total refunded can never pass the captured amount, even with slow or lost answers. Too much answers `409 REFUND_EXCEEDS_REFUNDABLE` with `details.refundableAmount`.
+
+## 068 — `201` when the provider answered, `202` while the answer is unknown
+
+- **Decision:** A refund the provider approved or declined answers `201` (`succeeded` or `failed`). If the provider was unavailable or timed out, the refund stays `pending` and the answer is `202`; a background worker finishes it. The idempotency layer stores the status code, so a repeat of a `202` also answers `202`.
+- **Alternatives:** Answer `503` and let the merchant retry (but the money is already reserved, and maybe already refunded); block until the provider answers (ties up the request).
+- **Consequence:** The merchant always gets a refund id, and learns the end through `GET /v1/refunds/:id` or the `refund.succeeded` / `refund.failed` webhooks.
+
+## 069 — After the reservation, nothing becomes an error
+
+- **Decision:** Once the refund row exists, any failure in the provider call or in the finish step (busy lock, pool timeout, a bug) is logged and the request answers `202` with the pending refund. Its lease expires and the worker finishes it.
+- **Why:** An error answer releases the idempotency key. The merchant would then send a new request, and a second refund would be reserved for money that is already reserved, or already refunded.
+- **Consequence:** The only errors a refund request can return happen before anything is written.
+
+## 070 — Background refund worker with leases
+
+- **Decision:** `RefundWorker` runs in every instance (`REFUND_WORKER_ENABLED`). Every `REFUND_RETRY_POLL_MS` it claims up to `REFUND_RETRY_BATCH` due pending refunds with `FOR UPDATE SKIP LOCKED`, gives each a lease and a token, and repeats the conditions on the updated row (decision 059). Each refund is attempted once and rescheduled with backoff. On shutdown it waits 1 s; an unfinished refund keeps its lease, which expires, and is tried again.
+- **Why safe:** Every attempt of one refund uses the same provider key (`<refundId>:refund`), so a repeated call returns the refund the provider already made instead of refunding twice.
+- **Consequence:** A restart or a crash never loses or duplicates a refund (tested by stopping an instance with a refund pending).
+
+## 071 — Give up only after a definite "unavailable"
+
+- **Decision:** An unknown answer counts an attempt. After `REFUND_MAX_ATTEMPTS` (default 8, at least 2) the refund fails with `provider_unavailable` only if every unknown answer was "unavailable", which means the provider did nothing. If any attempt timed out, the provider may have refunded (an "unavailable" later does not undo that), so the refund stays `pending` at the longest wait and a warning is logged. `last_error` remembers it: once `timeout`, it never goes back to `unavailable`.
+- **Alternatives:** Fail after the last attempt whatever happened (could tell the merchant "failed" for money that was actually returned); look only at the last attempt (found in the PR review: a timeout followed by outages would release the amount, and a second refund could pay the customer twice).
+- **Consequence:** The API never reports a refund as failed while the money might have moved. A refund stuck in timeouts needs a person (open question 21).
+
+## 072 — A payment stays `captured` until it is fully refunded
+
+- **Decision:** The payment has `refundedAmount` and `refundedAt`. A partial refund keeps it `captured` and only adds to `refundedAmount`; it becomes `refunded` when nothing is left. Every refund that succeeds writes a `refunded` history entry with the refund id and amount (`captured → captured` or `captured → refunded`), so the history replays both the status and the refunded amount (SC-004).
+- **Alternatives:** A `partially_refunded` status (one more state for every consumer to handle; open question 24).
+- **Consequence:** Database checks keep `refunded_amount` between 0 and the amount, and `refunded` exactly when it equals the amount.
+
+## 073 — A refund is its own resource and aggregate
+
+- **Decision:** Refunds have their own table, id (UUID v7), endpoints (`POST/GET /v1/payments/:id/refunds`, `GET /v1/refunds/:id`) and events (`refund.created`, `refund.succeeded`, `refund.failed`, aggregate `refund`, sequence 1 and 2). The payment also emits `payment.refunded` with its new `refundedAmount`. Attempts, lease and provider reference stay internal.
+- **Consequence:** A merchant can follow each refund separately, and the summary and webhooks learn about refunds through the same outbox (webhooks can subscribe to the 4 new types; the explicit list now allows 1 to 9 types).
+
+## 074 — Refund test tokens
+
+- **Decision:** Three new tokens authorize and capture like `pm_test_success`, and only change refunds: `pm_test_refund_declined` (declined, recorded), `pm_test_refund_unavailable` (unavailable on every call, nothing recorded) and `pm_test_refund_timeout` (recorded at once, but the first answer arrives too late).
+- **Consequence:** Every refund outcome can be shown with plain requests, in tests, Bruno and the quickstart.
+
+## 075 — One backoff function for webhooks and refunds
+
+- **Decision:** The exponential backoff with equal jitter of decision 061 moved to `src/shared/retry/backoff.ts`. Refunds use it with their own settings (`REFUND_RETRY_BASE_MS` 60 s, `REFUND_RETRY_MAX_MS` 1 h).
+- **Consequence:** One tested function; each feature keeps its own schedule.
+
+## 076 — The refund idempotency key is also kept on the refund row
+
+- **Decision:** Besides the shared idempotency layer, each refund stores its key (unique per merchant) with the requested amount and reason. A request whose key already made a refund gets that refund back if it asks for the same thing (same payment, amount and reason), or `422 IDEMPOTENCY_KEY_MISMATCH` otherwise.
+- **Why:** Idempotency records expire; the refund row does not. Even after the record is gone, the same key never makes a second refund.
+- **Consequence:** An omitted amount is stored as "no amount", so a repeat of "refund everything" matches itself and not a later explicit amount.
+
+## 077 — Machine-readable error details
+
+- **Decision:** Problem Details answers can carry a `details` object with values a client can act on, never translated: `refundableAmount` for `REFUND_EXCEEDS_REFUNDABLE`, `currentStatus` and `action` for `PAYMENT_INVALID_TRANSITION`.
+- **Why:** The translated `detail` text is for people; a program should not parse it.
+- **Consequence:** Payment event schemas stay at version 1: the refund fields are additions (new type, new status value, new fields), which consumers already ignore when unknown.

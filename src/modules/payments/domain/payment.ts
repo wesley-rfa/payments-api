@@ -1,8 +1,8 @@
 import type { Currency } from './money.js';
 
-/** The lifecycle of feature 003; `refunded` arrives with feature 006. */
+/** The lifecycle of features 003 and 006. */
 export type PaymentStatus =
-  'pending' | 'authorized' | 'captured' | 'failed' | 'canceled';
+  'pending' | 'authorized' | 'captured' | 'failed' | 'canceled' | 'refunded';
 
 /** Why the provider declined an authorization. */
 export type FailureCode = 'card_declined' | 'insufficient_funds';
@@ -27,6 +27,9 @@ export interface Payment {
   capturedAt: Date | null;
   failedAt: Date | null;
   canceledAt: Date | null;
+  /** Sum of succeeded refunds, in minor units (feature 006). */
+  refundedAmount: number;
+  refundedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -40,6 +43,8 @@ export const NOT_YET_PROCESSED = {
   capturedAt: null,
   failedAt: null,
   canceledAt: null,
+  refundedAmount: 0,
+  refundedAt: null,
 } as const satisfies Partial<Payment>;
 
 /** What a merchant asks for; omitted fields are normalized by `newPayment`. */

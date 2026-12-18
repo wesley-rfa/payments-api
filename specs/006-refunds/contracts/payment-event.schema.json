@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/wesley-rfa/payments-api/specs/006-refunds/contracts/payment-event.schema.json",
+  "title": "Payment domain event, version 1 (with refunds, feature 006)",
+  "description": "Published to the topic exchange `payments.events` with the event type as routing key; messageId = id, correlationId = request id of the change, persistent. Delivery is at least once: consumers deduplicate by id and must not depend on arrival order (use sequence per payment). Optional fields may be added within version 1; consumers ignore unknown fields. Feature 006 added the type payment.refunded, the status refunded and the snapshot fields refundedAmount and refundedAt, within version 1.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "id",
+    "type",
+    "version",
+    "occurredAt",
+    "merchantId",
+    "paymentId",
+    "sequence",
+    "previousStatus",
+    "data"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "type": {
+      "enum": [
+        "payment.created",
+        "payment.authorized",
+        "payment.failed",
+        "payment.captured",
+        "payment.canceled",
+        "payment.refunded"
+      ]
+    },
+    "version": {
+      "const": 1
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "merchantId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "paymentId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "previousStatus": {
+      "enum": [
+        null,
+        "pending",
+        "authorized",
+        "captured",
+        "failed",
+        "canceled",
+        "refunded"
+      ]
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "payment"
+      ],
+      "properties": {
+        "payment": {
+          "type": "object",
+          "required": [
+            "id",
+            "amount",
+            "currency",
+            "status",
+            "description",
+            "metadata",
+            "paymentMethod",
+            "failureCode",
+            "authorizedAt",
+            "capturedAt",
+            "failedAt",
+            "canceledAt",
+            "createdAt",
+            "updatedAt"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "amount": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "currency": {
+              "enum": [
+                "BRL",
+                "USD",
+                "EUR"
+              ]
+            },
+            "status": {
+              "enum": [
+                "pending",
+                "authorized",
+                "captured",
+                "failed",
+                "canceled",
+                "refunded"
+              ]
+            },
+            "description": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "metadata": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "paymentMethod": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "failureCode": {
+              "enum": [
+                null,
+                "card_declined",
+                "insufficient_funds"
+              ]
+            },
+            "authorizedAt": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            },
+            "capturedAt": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            },
+            "failedAt": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            },
+            "canceledAt": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time"
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "updatedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "refundedAmount": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Added in feature 006; absent in events published before it (read as 0)"
+            },
+            "refundedAt": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "date-time",
+              "description": "Added in feature 006"
+            }
+          }
+        }
+      }
+    }
+  }
+}

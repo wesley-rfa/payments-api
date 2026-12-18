@@ -1,10 +1,14 @@
-/** Payment events an endpoint can subscribe to (feature 004 types). */
+/** Events an endpoint can subscribe to: payment (feature 004) and refund (feature 006) types. */
 export const WEBHOOK_EVENT_TYPES = [
   'payment.created',
   'payment.authorized',
   'payment.failed',
   'payment.captured',
   'payment.canceled',
+  'payment.refunded',
+  'refund.created',
+  'refund.succeeded',
+  'refund.failed',
 ] as const;
 export type WebhookEventType = (typeof WEBHOOK_EVENT_TYPES)[number];
 

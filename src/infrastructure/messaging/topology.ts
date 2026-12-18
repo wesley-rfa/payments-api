@@ -23,10 +23,10 @@ export const PAYMENT_SUMMARY_TOPOLOGY: ConsumerTopology = {
   patterns: ['payment.*'],
 };
 
-/** Turns payment events into webhook deliveries (feature 005). */
+/** Turns payment and refund events into webhook deliveries (features 005, 006). */
 export const WEBHOOK_DISPATCH_TOPOLOGY: ConsumerTopology = {
   name: 'webhooks.dispatch',
-  patterns: ['payment.*'],
+  patterns: ['payment.*', 'refund.*'],
 };
 
 export const CONSUMERS: readonly ConsumerTopology[] = [

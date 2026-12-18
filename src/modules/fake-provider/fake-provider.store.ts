@@ -1,4 +1,4 @@
-export type Operation = 'authorize' | 'capture' | 'void';
+export type Operation = 'authorize' | 'capture' | 'void' | 'refund';
 
 export interface OperationRecord {
   id: string;
@@ -31,6 +31,8 @@ export abstract class FakeProviderStore {
     paymentReference: string,
     operation: Operation,
   ): Promise<OperationRecord | null>;
+  /** Sum of the payment's succeeded refunds (feature 006). */
+  abstract refundedTotal(paymentReference: string): Promise<number>;
   /**
    * Records the operation unless its key is already recorded, and returns the
    * stored row with `inserted` saying which one happened.

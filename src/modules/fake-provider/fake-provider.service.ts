@@ -14,6 +14,7 @@ import {
   behaviorOf,
   type DeclineCode,
   isTestPaymentMethod,
+  refundBehaviorOf,
 } from './test-tokens.js';
 
 export interface ProviderRequest {
@@ -38,6 +39,12 @@ export interface VoidAnswer {
   reference: string;
   /** False when there was no authorization to release. */
   released: boolean;
+}
+
+export interface RefundAnswer {
+  outcome: 'succeeded' | 'declined';
+  /** The provider's id for this refund. */
+  reference: string;
 }
 
 type FailureMode = 'unavailable' | 'timeout';
@@ -184,6 +191,60 @@ export class FakeProviderService {
   }
 
   /**
+   * Refunds part or all of a captured payment (feature 006, research R4). The
+   * key is the merchant-side refund id, so every attempt of one refund is one
+   * operation here. The payment method of the authorization chooses the
+   * behavior; the provider refuses to refund more than it captured.
+   */
+  async refund(request: ProviderRequest): Promise<RefundAnswer> {
+    const recorded = await this.begin('refund', request.idempotencyKey);
+    if (recorded.record) return this.refundAnswer(recorded.record);
+
+    const authorization = await this.store.findForPayment(
+      request.paymentReference,
+      'authorize',
+    );
+    const behavior = refundBehaviorOf(authorization?.paymentMethod ?? '');
+    if (behavior === 'unavailable') throw new FakeProviderUnavailableError();
+
+    const { record, inserted } = await this.store.exclusive(
+      request.paymentReference,
+      async (store) => {
+        // A call with the same key may have recorded it while this one waited
+        // for the lock: answer that refund instead of counting it twice.
+        const again = await store.findByKey(request.idempotencyKey);
+        if (again) return { record: again, inserted: false };
+        const capture = await store.findForPayment(
+          request.paymentReference,
+          'capture',
+        );
+        if (!capture) throw new FakeProviderRejectedError('not captured');
+        const refunded = await store.refundedTotal(request.paymentReference);
+        if (refunded + request.amount > capture.amount) {
+          throw new FakeProviderRejectedError(
+            'refund exceeds the captured amount',
+          );
+        }
+        return store.record({
+          idempotencyKey: request.idempotencyKey,
+          operation: 'refund',
+          paymentReference: request.paymentReference,
+          amount: request.amount,
+          currency: request.currency,
+          paymentMethod: null,
+          outcome: behavior === 'decline' ? 'declined' : 'succeeded',
+          declineCode: behavior === 'decline' ? 'refund_declined' : null,
+        });
+      },
+    );
+    // pm_test_refund_timeout: recorded at once, but the first answer is late.
+    if (inserted && (behavior === 'timeout' || recorded.lateAnswer)) {
+      await this.lateAnswer();
+    }
+    return this.refundAnswer(record);
+  }
+
+  /**
    * Common start of every call: simulated processing time, the recorded
    * answer for a known key, and the test failure switch.
    */
@@ -214,6 +275,10 @@ export class FakeProviderService {
       reference: record.id,
       paymentMethod: record.paymentMethod ?? '',
     });
+  }
+
+  private refundAnswer(record: OperationRecord): RefundAnswer {
+    return { outcome: record.outcome, reference: record.id };
   }
 
   /** A void is "released" only if a successful authorization existed. */

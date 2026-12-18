@@ -164,7 +164,11 @@ describe('Payment repository (e2e)', () => {
 
   describe('withLocked', () => {
     const cancel = (now = new Date()) => ({
-      ...transition({ status: 'pending' }, { action: 'cancel' }, now),
+      ...transition(
+        { status: 'pending', amount: 1, refundedAmount: 0 },
+        { action: 'cancel' },
+        now,
+      ),
     });
 
     it('applies a transition and its history entry together', async () => {

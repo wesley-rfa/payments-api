@@ -123,7 +123,13 @@ and never translated; `title`, `detail` and field `message`s follow the `Accept-
 
 - **Status:** 409
 - **Title (en):** Invalid payment transition
-- **When:** The action (`confirm`, `capture`, `cancel`) is not allowed from the payment's current status. The detail names both. Nothing changes.
+- **When:** The action (`confirm`, `capture`, `cancel`, `refund`) is not allowed from the payment's current status; a refund needs a `captured` payment. The detail names both, and `details` carries `currentStatus` and `action`. Nothing changes.
+
+## REFUND_EXCEEDS_REFUNDABLE
+
+- **Status:** 409
+- **Title (en):** Refund above the refundable amount
+- **When:** The refund amount is above what is still refundable: the captured amount minus succeeded refunds minus pending ones (feature 006). An omitted amount with nothing left is the same error. `details.refundableAmount` gives the most that can be refunded now, in minor units. Nothing changes.
 
 ## WEBHOOK_URL_NOT_ALLOWED
 

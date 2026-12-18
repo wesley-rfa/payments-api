@@ -1,0 +1,33 @@
+meta {
+  name: Refund: declined
+  type: http
+  seq: 13
+}
+
+post {
+  url: {{baseUrl}}/v1/payments/{{declinedRefundPaymentId}}/refunds
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+headers {
+  Idempotency-Key: {{refundKey}}
+}
+
+script:pre-request {
+  bru.setVar("refundKey", `refund-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+}
+
+assert {
+  res.status: eq 201
+  res.body.status: eq failed
+  res.body.failureCode: eq refund_declined
+}
+
+docs {
+  A decline is a normal answer: the refund is failed and its amount is refundable again.
+}

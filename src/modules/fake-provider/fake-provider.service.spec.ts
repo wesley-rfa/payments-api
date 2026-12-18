@@ -32,6 +32,18 @@ class MemoryStore extends FakeProviderStore {
       ) ?? null,
     );
   }
+  refundedTotal(paymentReference: string) {
+    return Promise.resolve(
+      this.rows
+        .filter(
+          (r) =>
+            r.paymentReference === paymentReference &&
+            r.operation === 'refund' &&
+            r.outcome === 'succeeded',
+        )
+        .reduce((sum, r) => sum + r.amount, 0),
+    );
+  }
   record(operation: NewOperation) {
     const existing = this.rows.find(
       (r) => r.idempotencyKey === operation.idempotencyKey,
@@ -220,6 +232,93 @@ describe('FakeProviderService settled markers', () => {
       provider.capture(request('capture', other)),
     ).rejects.toMatchObject({
       settled: 'voided',
+    });
+  });
+});
+
+describe('FakeProviderService refunds (feature 006)', () => {
+  const refund = (key: string, amount: number) => ({
+    idempotencyKey: `${key}:refund`,
+    paymentReference: PAYMENT,
+    amount,
+    currency: 'BRL',
+  });
+
+  async function captured(token: string) {
+    const env = setup();
+    await env.provider.authorize(request('authorize'), token);
+    await env.provider.capture(request('capture'));
+    env.delays.length = 0;
+    return env;
+  }
+
+  it('refunds part of a captured payment, then the rest', async () => {
+    const { provider, store } = await captured('pm_test_success');
+    await expect(provider.refund(refund('r1', 1000))).resolves.toEqual({
+      outcome: 'succeeded',
+      reference: 'op-3',
+    });
+    await expect(provider.refund(refund('r2', 50))).resolves.toMatchObject({
+      outcome: 'succeeded',
+    });
+    expect(await store.refundedTotal(PAYMENT)).toBe(1050);
+  });
+
+  it('answers a repeated key with the same refund and counts it once', async () => {
+    const { provider, store } = await captured('pm_test_success');
+    const first = await provider.refund(refund('r1', 600));
+    await expect(provider.refund(refund('r1', 600))).resolves.toEqual(first);
+    expect(await store.refundedTotal(PAYMENT)).toBe(600);
+  });
+
+  it('refuses more than it captured, and a payment it never captured', async () => {
+    const { provider } = await captured('pm_test_success');
+    await provider.refund(refund('r1', 1000));
+    await expect(provider.refund(refund('r2', 51))).rejects.toBeInstanceOf(
+      FakeProviderRejectedError,
+    );
+    const fresh = setup();
+    await fresh.provider.authorize(request('authorize'), 'pm_test_success');
+    await expect(
+      fresh.provider.refund(refund('r3', 10)),
+    ).rejects.toBeInstanceOf(FakeProviderRejectedError);
+  });
+
+  it('declines refunds of pm_test_refund_declined and records the decline', async () => {
+    const { provider, store } = await captured('pm_test_refund_declined');
+    await expect(provider.refund(refund('r1', 100))).resolves.toMatchObject({
+      outcome: 'declined',
+    });
+    expect(await store.refundedTotal(PAYMENT)).toBe(0);
+  });
+
+  it('is unavailable for refunds of pm_test_refund_unavailable and records nothing', async () => {
+    const { provider, store } = await captured('pm_test_refund_unavailable');
+    await expect(provider.refund(refund('r1', 100))).rejects.toBeInstanceOf(
+      FakeProviderUnavailableError,
+    );
+    expect(store.rows.filter((r) => r.operation === 'refund')).toHaveLength(0);
+  });
+
+  it('records a pm_test_refund_timeout refund at once but answers late', async () => {
+    const { provider, store, delays } = await captured(
+      'pm_test_refund_timeout',
+    );
+    await provider.refund(refund('r1', 100));
+    expect(await store.refundedTotal(PAYMENT)).toBe(100);
+    expect(delays).toEqual([50, 2500]);
+    await provider.refund(refund('r1', 100));
+    expect(delays).toEqual([50, 2500, 50]);
+  });
+
+  it('fails the next refund calls on request (test switch)', async () => {
+    const { provider } = await captured('pm_test_success');
+    provider.failNextCalls('refund', 1, 'unavailable');
+    await expect(provider.refund(refund('r1', 100))).rejects.toBeInstanceOf(
+      FakeProviderUnavailableError,
+    );
+    await expect(provider.refund(refund('r1', 100))).resolves.toMatchObject({
+      outcome: 'succeeded',
     });
   });
 });

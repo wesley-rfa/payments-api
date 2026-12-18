@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/wesley-rfa/payments-api/specs/006-refunds/contracts/refund-event.schema.json",
+  "title": "Refund domain event, version 1",
+  "description": "Same envelope, exchange and delivery rules as payment events (feature 004): routing key = type, at least once, deduplicate by id, order per refund by sequence (1 = created, 2 = succeeded or failed). A succeeded refund also publishes `payment.refunded` (payment event, version 1, whose snapshot gains the additive fields refundedAmount and refundedAt).",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["id", "type", "version", "occurredAt", "merchantId", "refundId", "paymentId", "sequence", "previousStatus", "data"],
+  "properties": {
+    "id": { "type": "string", "format": "uuid" },
+    "type": { "enum": ["refund.created", "refund.succeeded", "refund.failed"] },
+    "version": { "const": 1 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "merchantId": { "type": "string", "format": "uuid" },
+    "refundId": { "type": "string", "format": "uuid" },
+    "paymentId": { "type": "string", "format": "uuid" },
+    "sequence": { "type": "integer", "minimum": 1, "maximum": 2 },
+    "previousStatus": { "enum": [null, "pending"] },
+    "data": {
+      "type": "object",
+      "required": ["refund"],
+      "properties": { "refund": { "$ref": "#/$defs/Refund" } }
+    }
+  },
+  "$defs": {
+    "Refund": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["id", "paymentId", "amount", "currency", "status", "reason", "failureCode", "createdAt", "succeededAt", "failedAt"],
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "paymentId": { "type": "string", "format": "uuid" },
+        "amount": { "type": "integer", "minimum": 1 },
+        "currency": { "enum": ["BRL", "USD", "EUR"] },
+        "status": { "enum": ["pending", "succeeded", "failed"] },
+        "reason": { "enum": [null, "duplicate", "fraudulent", "requested_by_customer"] },
+        "failureCode": { "enum": [null, "refund_declined", "provider_unavailable"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "succeededAt": { "type": ["string", "null"], "format": "date-time" },
+        "failedAt": { "type": ["string", "null"], "format": "date-time" }
+      }
+    }
+  }
+}

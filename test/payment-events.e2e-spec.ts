@@ -48,6 +48,8 @@ describe('Payment history (e2e, User Story 5)', () => {
         fromStatus: null,
         toStatus: 'pending',
         failureCode: null,
+        refundId: null,
+        amount: null,
         occurredAt: expect.any(String),
       },
       expect.objectContaining({

@@ -1,0 +1,21 @@
+meta {
+  name: Read the refunded payment
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/v1/payments/{{refundPaymentId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.status: eq refunded
+  res.body.refundedAmount: eq 1000
+}

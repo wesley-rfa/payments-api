@@ -5,6 +5,7 @@ import {
   type PaymentAction,
   InvalidTransitionError,
   canTransition,
+  replayRefundedAmount,
   replayStatus,
   transition,
   type TransitionOutcome,
@@ -17,14 +18,22 @@ const STATUSES: PaymentStatus[] = [
   'captured',
   'failed',
   'canceled',
+  'refunded',
 ];
-const ACTIONS: PaymentAction[] = ['confirm', 'capture', 'cancel'];
+const ACTIONS: PaymentAction[] = ['confirm', 'capture', 'cancel', 'refund'];
 const ALLOWED = new Set([
   'pending:confirm',
   'pending:cancel',
   'authorized:capture',
   'authorized:cancel',
+  'captured:refund',
 ]);
+/** A payment of 1000 with nothing refunded yet. */
+const at = (status: PaymentStatus, refundedAmount = 0) => ({
+  status,
+  amount: 1_000,
+  refundedAmount,
+});
 
 const outcomeFor = (action: PaymentAction): TransitionOutcome =>
   action === 'confirm'
@@ -34,7 +43,9 @@ const outcomeFor = (action: PaymentAction): TransitionOutcome =>
         providerReference: 'ref-1',
         paymentMethod: 'pm_test_success',
       }
-    : { action };
+    : action === 'refund'
+      ? { action, refundId: 'refund-1', amount: 400 }
+      : { action };
 
 describe('payment state machine', () => {
   const matrix = STATUSES.flatMap((status) =>
@@ -46,12 +57,12 @@ describe('payment state machine', () => {
     expect(canTransition(status, action)).toBe(allowed);
     if (allowed) {
       expect(() =>
-        transition({ status }, outcomeFor(action), NOW),
+        transition(at(status), outcomeFor(action), NOW),
       ).not.toThrow();
     } else {
       const error = (() => {
         try {
-          transition({ status }, outcomeFor(action), NOW);
+          transition(at(status), outcomeFor(action), NOW);
         } catch (thrown) {
           return thrown;
         }
@@ -63,9 +74,7 @@ describe('payment state machine', () => {
   });
 
   it('authorizes with the provider reference and payment method', () => {
-    expect(
-      transition({ status: 'pending' }, outcomeFor('confirm'), NOW),
-    ).toEqual({
+    expect(transition(at('pending'), outcomeFor('confirm'), NOW)).toEqual({
       changes: {
         status: 'authorized',
         paymentMethod: 'pm_test_success',
@@ -77,6 +86,8 @@ describe('payment state machine', () => {
         fromStatus: 'pending',
         toStatus: 'authorized',
         failureCode: null,
+        refundId: null,
+        amount: null,
         occurredAt: NOW,
       },
     });
@@ -85,7 +96,7 @@ describe('payment state machine', () => {
   it('fails a declined confirmation with its failure code', () => {
     expect(
       transition(
-        { status: 'pending' },
+        at('pending'),
         {
           action: 'confirm',
           result: 'declined',
@@ -106,6 +117,8 @@ describe('payment state machine', () => {
         fromStatus: 'pending',
         toStatus: 'failed',
         failureCode: 'insufficient_funds',
+        refundId: null,
+        amount: null,
         occurredAt: NOW,
       },
     });
@@ -117,12 +130,66 @@ describe('payment state machine', () => {
     ['pending', 'cancel', 'canceled', 'canceledAt'],
   ])('%s + %s sets only status and %s', (from, action, to, field) => {
     const { changes, event } = transition(
-      { status: from },
+      at(from),
       { action } as TransitionOutcome,
       NOW,
     );
     expect(changes).toEqual({ status: to, [field]: NOW });
     expect(event).toMatchObject({ type: to, fromStatus: from, toStatus: to });
+  });
+
+  describe('refund (feature 006)', () => {
+    const refund = (amount: number, refundedAmount = 0) =>
+      transition(
+        at('captured', refundedAmount),
+        { action: 'refund', refundId: 'r-1', amount },
+        NOW,
+      );
+
+    it('keeps a partially refunded payment captured, with a refunded entry', () => {
+      expect(refund(400)).toEqual({
+        changes: { refundedAmount: 400 },
+        event: {
+          type: 'refunded',
+          fromStatus: 'captured',
+          toStatus: 'captured',
+          failureCode: null,
+          refundId: 'r-1',
+          amount: 400,
+          occurredAt: NOW,
+        },
+      });
+    });
+
+    it('moves the payment to refunded when nothing is left', () => {
+      expect(refund(600, 400)).toEqual({
+        changes: { refundedAmount: 1_000, status: 'refunded', refundedAt: NOW },
+        event: expect.objectContaining({
+          type: 'refunded',
+          fromStatus: 'captured',
+          toStatus: 'refunded',
+          amount: 600,
+        }),
+      });
+    });
+
+    it.each([
+      [601, 400],
+      [0, 0],
+      [-5, 0],
+    ])('refuses %i with %i already refunded', (amount, refunded) => {
+      expect(() => refund(amount, refunded)).toThrow(RangeError);
+    });
+
+    it('refuses a refunded payment like any other invalid transition', () => {
+      expect(() =>
+        transition(
+          at('refunded', 1_000),
+          { action: 'refund', refundId: 'r', amount: 1 },
+          NOW,
+        ),
+      ).toThrow(InvalidTransitionError);
+    });
   });
 });
 
@@ -133,23 +200,29 @@ describe('replayStatus (SC-004)', () => {
     ['cancel'],
     ['confirm', 'capture'],
     ['confirm', 'cancel'],
+    ['confirm', 'capture', 'refund'],
+    ['confirm', 'capture', 'refund', 'refund'],
   ];
 
   it.each(paths)(
     'folding the events of %j reproduces the final status',
     (...path) => {
-      let status: PaymentStatus = 'pending';
+      let state = at('pending');
       const events: NewPaymentEvent[] = [createdEvent(NOW)];
       for (const action of path) {
+        const amount = action === 'refund' ? 500 : 0;
         const { changes, event } = transition(
-          { status },
-          outcomeFor(action),
+          state,
+          action === 'refund'
+            ? { action, refundId: `r-${events.length}`, amount }
+            : outcomeFor(action),
           NOW,
         );
-        status = changes.status!;
+        state = { ...state, ...changes };
         events.push(event);
       }
-      expect(replayStatus(events)).toBe(status);
+      expect(replayStatus(events)).toBe(state.status);
+      expect(replayRefundedAmount(events)).toBe(state.refundedAmount);
     },
   );
 

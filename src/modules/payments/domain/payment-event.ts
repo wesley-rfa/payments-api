@@ -1,7 +1,7 @@
 import type { FailureCode, PaymentStatus } from './payment.js';
 
 export type PaymentEventType =
-  'created' | 'authorized' | 'failed' | 'captured' | 'canceled';
+  'created' | 'authorized' | 'failed' | 'captured' | 'canceled' | 'refunded';
 
 /** One entry of a payment's history (FR-011). Insert-only. */
 export interface PaymentEvent {
@@ -11,6 +11,9 @@ export interface PaymentEvent {
   fromStatus: PaymentStatus | null;
   toStatus: PaymentStatus;
   failureCode: FailureCode | null;
+  /** The refund of a `refunded` entry, and its amount (feature 006); null otherwise. */
+  refundId: string | null;
+  amount: number | null;
   occurredAt: Date;
   /** 1 for created, then +1 per transition (feature 004). */
   sequence: number;
@@ -28,5 +31,7 @@ export const createdEvent = (occurredAt: Date): NewPaymentEvent => ({
   fromStatus: null,
   toStatus: 'pending',
   failureCode: null,
+  refundId: null,
+  amount: null,
   occurredAt,
 });

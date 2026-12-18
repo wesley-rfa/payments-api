@@ -43,6 +43,8 @@ describe('Payments (e2e)', () => {
         capturedAt: null,
         failedAt: null,
         canceledAt: null,
+        refundedAmount: 0,
+        refundedAt: null,
         createdAt: expect.any(String),
         updatedAt: expect.any(String),
       });

@@ -17,6 +17,8 @@ export interface ProblemDetails {
   code: ErrorCode;
   requestId: string;
   errors?: FieldError[];
+  /** Machine-readable facts about the error, never translated (feature 006). */
+  details?: Record<string, string | number>;
 }
 
 export const PROBLEM_CONTENT_TYPE = 'application/problem+json';
