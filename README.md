@@ -23,7 +23,7 @@ and every technical decision is recorded in plain language in [`docs/decisions.m
 | 003 | [Payment state machine and fake provider](specs/003-payment-state-machine-and-fake-provider/spec.md): confirm, capture, cancel, history, outages | ✅ done |
 | 004 | [Transactional outbox and domain events](specs/004-outbox-and-domain-events/spec.md): relay, idempotent consumers, retry and DLQ                 | ✅ done |
 | 005 | [Merchant webhooks with retries](specs/005-merchant-webhooks-with-retries/spec.md): HMAC signatures, SSRF guards, backoff, dead deliveries       | ✅ done |
-| 006 | Full and partial refunds                                                                                                                         | planned |
+| 006 | [Full and partial refunds](specs/006-refunds/spec.md): reserve-call-finish, pending amounts held, background completion                          | ✅ done |
 | 007 | Observability (OpenTelemetry, Prometheus) and OpenAPI                                                                                            | planned |
 | 008 | Load testing (k6) and showcase                                                                                                                   | planned |
 
@@ -91,9 +91,12 @@ stateDiagram-v2
     pending --> canceled: cancel
     authorized --> captured: capture
     authorized --> canceled: cancel (void)
+    captured --> captured: partial refund
+    captured --> refunded: refund of what is left
     failed --> [*]
     captured --> [*]
     canceled --> [*]
+    refunded --> [*]
 ```
 
 Any other action answers `409 PAYMENT_INVALID_TRANSITION`. If the provider is down or too slow the payment does not
@@ -102,7 +105,46 @@ key, so trying again never authorizes or captures twice. Instead of card data th
 `pm_test_success`, `pm_test_declined`, `pm_test_insufficient_funds`, `pm_test_provider_unavailable`,
 `pm_test_flaky` or `pm_test_timeout`.
 
-Every payment change also writes a domain event (`payment.created`, `payment.authorized`, …) to an outbox table in
+A captured payment can be refunded, in full or in parts, as many times as money is left. The refund is reserved
+under the payment's lock (pending refunds count as reserved), the provider is called with no lock held, and the
+answer is recorded under the lock again. If the provider's answer is unknown the merchant gets `202` with a
+`pending` refund, and a background worker finishes it with the same provider key, so it is never refunded twice:
+
+```mermaid
+sequenceDiagram
+    participant C as Merchant
+    participant A as API
+    participant DB as PostgreSQL
+    participant P as Provider
+    participant W as Refund worker
+    C->>A: POST /v1/payments/:id/refunds (Idempotency-Key)
+    A->>DB: lock payment · check captured and refundable · insert pending refund (lease) · refund.created
+    A->>P: refund (key = refund id)
+    alt approved or declined
+        A->>DB: lock payment · refund succeeded (payment refundedAmount, history, events) or failed
+        A-->>C: 201 refund
+    else unavailable or timeout
+        A->>DB: attempts + 1 · next attempt later
+        A-->>C: 202 pending refund
+        loop until it ends
+            W->>DB: claim due refunds (lease, SKIP LOCKED)
+            W->>P: refund (same key)
+            W->>DB: finish, or retry with backoff
+        end
+    end
+```
+
+| Endpoint                        | Purpose                                                                                          |
+| ------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `POST /v1/payments/:id/refunds` | refund `amount` (omitted: everything left) with an optional `reason`; `Idempotency-Key` required |
+| `GET /v1/payments/:id/refunds`  | the payment's refunds, newest first                                                              |
+| `GET /v1/refunds/:id`           | one refund                                                                                       |
+
+A refund above what is left answers `409 REFUND_EXCEEDS_REFUNDABLE` with `details.refundableAmount`. The refund test
+tokens `pm_test_refund_declined`, `pm_test_refund_unavailable` and `pm_test_refund_timeout` pay like
+`pm_test_success` and only change what happens to their refunds.
+
+Every payment and refund change also writes a domain event (`payment.created`, `refund.succeeded`, …) to an outbox table in
 the same transaction. A relay sends waiting events to RabbitMQ and marks them only after the broker confirms, so an
 event is never lost and never announces a change that was rolled back. Consumers record each event id in an inbox
 table in the same transaction as their effect, so duplicates count once:
@@ -134,7 +176,7 @@ A message that keeps failing ends in `payments.summary.dlq` with `x-attempt` and
 cause, move it back to `payments.summary` in the management UI (http://localhost:15673, queue → "Move messages");
 the inbox makes the redrive safe.
 
-Merchants register webhook endpoints and receive every payment event as a signed `POST`. A second consumer turns
+Merchants register webhook endpoints and receive every payment and refund event as a signed `POST`. A second consumer turns
 each event into one delivery row per subscribed endpoint; a worker sends due rows, records each attempt, and retries
 with exponential backoff and jitter (10 attempts over about 4 to 8.5 hours) before setting the delivery aside as
 `dead`, where the merchant can see it and send it again:
@@ -302,12 +344,12 @@ src/
 ├── diagnostics/       test-only routes (absent in production)
 ├── modules/
 │   ├── merchants/     domain/ application/ infrastructure/ http/: merchants and API keys
-│   ├── payments/      domain/ application/ infrastructure/ http/: payments, state machine, history, domain events
+│   ├── payments/      domain/ application/ infrastructure/ http/: payments, state machine, history, refunds and their worker, domain events
 │   ├── payment-summary/ read model fed only by payment events (first consumer)
 │   ├── webhooks/      domain/ application/ infrastructure/ http/: endpoints, dispatcher, delivery worker, retention
 │   └── fake-provider/ simulated payment provider with its own memory and pool (no real money)
 ├── infrastructure/    prisma/, redis/, rabbitmq/ clients; messaging/ (publisher, consumer base, topology); outbox/ (relay, purge)
-├── shared/            auth (global guard), rate-limit, idempotency, pagination, errors, validation, i18n, logging, http, context, events
+├── shared/            auth (global guard), rate-limit, idempotency, pagination, errors, validation, i18n, logging, http, context, events, retry
 ├── i18n/              en and pt-BR message catalogs
 ├── app.setup.ts       HTTP pipeline shared by main.ts and the e2e tests
 ├── shutdown.ts        graceful shutdown
