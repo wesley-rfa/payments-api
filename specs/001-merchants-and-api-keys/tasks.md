@@ -40,7 +40,7 @@
 
 **Independent Test**: `/v1/merchants/me` with valid, missing, malformed, unknown and revoked keys.
 
-- [ ] T013 [US2] Implement `GET /v1/merchants/me` in src/modules/merchants/http/merchants.controller.ts (view per data-model.md "Response shapes" `MerchantView`)
+- [X] T013 [US2] Implement `GET /v1/merchants/me` in src/modules/merchants/http/merchants.controller.ts (view per data-model.md "Response shapes" `MerchantView`)
 - [ ] T014 [US2] Extend test/merchants.e2e-spec.ts: own profile with a valid key; missing, malformed, unknown and revoked (set `revoked_at` directly through Prisma, since revoke arrives in US3) keys → identical 401 bodies (except `requestId`/`instance`) with `WWW-Authenticate: Bearer`; health and diagnostics stay public; `lastUsedAt` is set after the first authenticated request (polled with `expect.poll`, since the update is fire-and-forget) and not rewritten within 60 s; 21 failed attempts from one address → the 21st gets 429 even with a valid key
 
 ## Phase 5: User Story 3 - Merchant manages its keys (P2)
