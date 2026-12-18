@@ -1,0 +1,200 @@
+openapi: 3.1.0
+info:
+  title: payments-api — merchants and API keys
+  version: 0.1.0
+  description: |
+    Design contract for feature 001. Every error is Problem Details (see 000 contract and
+    docs/error-codes.md). Responses to successfully authenticated requests carry
+    X-RateLimit-Limit, X-RateLimit-Remaining and X-RateLimit-Reset. Any protected endpoint
+    may answer 429 when the client address exceeded the failed-authentication limit.
+    POST /v1/api-keys takes no body; a body, if sent, is ignored.
+security:
+  - merchantKey: []
+paths:
+  /v1/admin/merchants:
+    post:
+      summary: Onboard a merchant and create its first API key (operator only)
+      security:
+        - operatorKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, email]
+              properties:
+                name: { type: string, minLength: 2, maxLength: 100 }
+                email: { type: string, format: email, maxLength: 254 }
+      responses:
+        '201':
+          description: Merchant created; `apiKey.key` is shown only in this response
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [merchant, apiKey]
+                properties:
+                  merchant: { $ref: '#/components/schemas/Merchant' }
+                  apiKey: { $ref: '#/components/schemas/CreatedApiKey' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '409':
+          description: MERCHANT_EMAIL_TAKEN
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+  /v1/merchants/me:
+    get:
+      summary: The authenticated merchant's profile
+      responses:
+        '200':
+          description: Profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Merchant' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/api-keys:
+    get:
+      summary: List the merchant's API keys, newest first
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: cursor
+          in: query
+          description: Opaque value from a previous page's nextCursor
+          schema: { type: string }
+      responses:
+        '200':
+          description: One page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, nextCursor]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/ApiKey' }
+                  nextCursor: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    post:
+      summary: Create an additional API key
+      responses:
+        '201':
+          description: Created; `key` is shown only in this response
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreatedApiKey' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/api-keys/{id}/rotate:
+    post:
+      summary: Revoke an active key and create its replacement in one step
+      parameters:
+        - $ref: '#/components/parameters/KeyId'
+      responses:
+        '201':
+          description: Replacement created; the old key no longer works
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreatedApiKey' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: API_KEY_REVOKED
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /v1/api-keys/{id}:
+    delete:
+      summary: Revoke a key (idempotent)
+      parameters:
+        - $ref: '#/components/parameters/KeyId'
+      responses:
+        '204': { description: Revoked (or already revoked) }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: LAST_ACTIVE_KEY
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/ProblemDetails' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+components:
+  securitySchemes:
+    merchantKey:
+      type: http
+      scheme: bearer
+      description: 'Merchant API key: sk_test_<12 hex>_<43 base64url>'
+    operatorKey:
+      type: http
+      scheme: bearer
+      description: Operator key from the OPERATOR_API_KEY setting
+  parameters:
+    KeyId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    Problem:
+      description: VALIDATION_FAILED or MALFORMED_REQUEST
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    Unauthorized:
+      description: UNAUTHORIZED (missing, malformed, unknown or revoked key; indistinguishable)
+      headers:
+        WWW-Authenticate: { schema: { type: string, const: Bearer } }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    NotFound:
+      description: RESOURCE_NOT_FOUND (also for another merchant's key)
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+    TooManyRequests:
+      description: TOO_MANY_REQUESTS
+      headers:
+        Retry-After: { schema: { type: integer, minimum: 1 } }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/ProblemDetails' }
+  schemas:
+    Merchant:
+      type: object
+      required: [id, name, email, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string, format: email }
+        createdAt: { type: string, format: date-time }
+    ApiKey:
+      type: object
+      required: [id, hint, createdAt, lastUsedAt, revokedAt]
+      properties:
+        id: { type: string, format: uuid }
+        hint: { type: string, examples: ['sk_test_3f9a1c0b7e21…x9Qa'] }
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: [string, 'null'], format: date-time }
+        revokedAt: { type: [string, 'null'], format: date-time }
+    CreatedApiKey:
+      allOf:
+        - $ref: '#/components/schemas/ApiKey'
+        - type: object
+          required: [key]
+          properties:
+            key: { type: string, pattern: '^sk_test_[0-9a-f]{12}_[A-Za-z0-9_-]{43}$' }
+    ProblemDetails:
+      $ref: '../../000-project-foundation/contracts/openapi.yaml#/components/schemas/ProblemDetails'
