@@ -127,7 +127,7 @@ description: "Task list for 000-project-foundation"
 
 **Independent Test**: following only the README, send a first request with the Bruno collection
 
-- [ ] T033 [P] [US6] Add the Bruno collection in bruno/ (bruno.json, environments/local.bru with `baseUrl=http://localhost:3100`, health/live.bru, health/ready.bru, errors/route-not-found.bru, errors/validation-en.bru, errors/validation-pt-br.bru)
+- [X] T033 [P] [US6] Add the Bruno collection in bruno/ (bruno.json, environments/local.bru with `baseUrl=http://localhost:3100`, health/live.bru, health/ready.bru, errors/route-not-found.bru, errors/validation-en.bru, errors/validation-pt-br.bru)
 - [ ] T034 [P] [US6] Add LICENSE (MIT, 2026, Wesley Araujo)
 - [ ] T035 [US6] Rewrite README.md: simulation notice, CI badge, roadmap, Mermaid architecture diagram, run/test/stop commands, error contract summary with link to docs/error-codes.md, links to specs/, docs/decisions.md, bruno/, license
 

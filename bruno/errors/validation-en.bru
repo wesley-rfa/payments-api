@@ -1,0 +1,33 @@
+meta {
+  name: Validation error in English (400 VALIDATION_FAILED)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/v1/diagnostics/validation
+  body: json
+  auth: none
+}
+
+headers {
+  Accept-Language: en
+}
+
+body:json {
+  {
+    "name": "A",
+    "amount": 0,
+    "unexpected": true
+  }
+}
+
+assert {
+  res.status: eq 400
+  res.body.code: eq VALIDATION_FAILED
+  res.body.errors.length: eq 3
+}
+
+docs {
+  Diagnostic route, available outside production only.
+}
