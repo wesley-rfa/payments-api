@@ -67,7 +67,7 @@
 
 **Independent Test**: limit 5: sixth request → 429 with `Retry-After`; another key unaffected.
 
-- [ ] T019 [US5] Add test/rate-limit.e2e-spec.ts (app with `RATE_LIMIT_PER_MINUTE=5`): requests spread over `/v1/merchants/me` and `GET /v1/api-keys` → the 6th gets 429 `TOO_MANY_REQUESTS` with `Retry-After` ≥ 1; `X-RateLimit-*` headers on authenticated responses (proves guard order); a second key of the same merchant is unaffected; two app instances share the counter
+- [X] T019 [US5] Add test/rate-limit.e2e-spec.ts (app with `RATE_LIMIT_PER_MINUTE=5`): requests spread over `/v1/merchants/me` and `GET /v1/api-keys` → the 6th gets 429 `TOO_MANY_REQUESTS` with `Retry-After` ≥ 1; `X-RateLimit-*` headers on authenticated responses (proves guard order); a second key of the same merchant is unaffected; two app instances share the counter
 - [ ] T020 [US5] Add the fail-open cases to test/rate-limit.e2e-spec.ts with a dedicated Redis container: paused (`docker pause`) and stopped → authenticated requests still answer 200 within 500 ms each and a warning is logged
 
 ## Phase 8: Polish & Cross-Cutting
