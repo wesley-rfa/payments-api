@@ -2,7 +2,8 @@ import type { Logger } from '@nestjs/common';
 import { ManagedChannel } from './managed-channel.js';
 import { FakeChannel } from './testing/fake-channel.spec-helper.js';
 
-const logger = { warn: vi.fn(), log: vi.fn() } as unknown as Logger;
+const warn = vi.fn();
+const logger = { warn, log: vi.fn() } as unknown as Logger;
 
 function managed(
   options: { reopen?: boolean; open?: () => Promise<FakeChannel> } = {},
@@ -45,7 +46,7 @@ describe('ManagedChannel', () => {
     const opened = (await channel.get()) as unknown as FakeChannel;
     expect(opened.listenerCount('error')).toBe(1);
     opened.emit('error', new Error('PRECONDITION_FAILED'));
-    expect(logger.warn).toHaveBeenCalledWith(
+    expect(warn).toHaveBeenCalledWith(
       expect.stringContaining('PRECONDITION_FAILED'),
     );
   });

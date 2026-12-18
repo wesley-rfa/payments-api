@@ -36,7 +36,7 @@
 
 ## Phase 3: User Story 1 - Every change produces exactly one event (P1)
 
-- [ ] T007 [US1] Implement src/infrastructure/outbox/outbox.repository.ts, outbox.relay.ts and outbox.module.ts:
+- [X] T007 [US1] Implement src/infrastructure/outbox/outbox.repository.ts, outbox.relay.ts and outbox.module.ts:
   - claim with a lease, then mark published, failed with backoff (capped at `OUTBOX_MAX_BACKOFF_MS`, `last_error` truncated) or released, per research R4;
   - the loop, with an immediate round after a full batch, and `runOnce()`;
   - start in `onApplicationBootstrap`; stop in `beforeApplicationShutdown`, waiting at most 2 s;
