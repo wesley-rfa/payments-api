@@ -1,6 +1,10 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { randomBytes } from 'node:crypto';
 import { Test } from '@nestjs/testing';
 import { inject } from 'vitest';
+
+/** Random operator key for this test run; never a real credential. */
+export const TEST_OPERATOR_KEY = `test-operator-${randomBytes(24).toString('hex')}`;
 
 /** Environment for an app under test, pointing at the shared containers. */
 export function testEnv(
@@ -12,6 +16,7 @@ export function testEnv(
     DATABASE_URL: inject('databaseUrl'),
     REDIS_URL: inject('redisUrl'),
     RABBITMQ_URL: inject('rabbitmqUrl'),
+    OPERATOR_API_KEY: TEST_OPERATOR_KEY,
     ...overrides,
   };
 }
