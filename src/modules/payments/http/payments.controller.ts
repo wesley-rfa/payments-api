@@ -25,6 +25,7 @@ import {
   CapturePayment,
 } from '../application/settle-payment.js';
 import { GetPayment } from '../application/get-payment.js';
+import { ListPaymentEvents } from '../application/list-payment-events.js';
 import { ListPayments } from '../application/list-payments.js';
 import {
   type ConfirmPaymentBody,
@@ -33,7 +34,12 @@ import {
   createPaymentSchema,
   paymentIdSchema,
 } from './schemas.js';
-import { type PaymentView, toPaymentView } from './views.js';
+import {
+  type PaymentEventView,
+  type PaymentView,
+  toPaymentEventView,
+  toPaymentView,
+} from './views.js';
 
 /** The authenticated merchant's payments. */
 @Controller({ path: 'payments', version: '1' })
@@ -45,6 +51,7 @@ export class PaymentsController {
     private readonly confirmPayment: ConfirmPayment,
     private readonly capturePayment: CapturePayment,
     private readonly cancelPayment: CancelPayment,
+    private readonly listPaymentEvents: ListPaymentEvents,
   ) {}
 
   @Post()
@@ -128,5 +135,24 @@ export class PaymentsController {
     return toPaymentView(
       await this.cancelPayment.execute(caller.merchantId, id),
     );
+  }
+
+  /** The payment's history, oldest first. */
+  @Get(':id/events')
+  async events(
+    @CurrentMerchant() caller: MerchantPrincipal,
+    @Param('id', { schema: paymentIdSchema }) id: string,
+    @Query({ schema: pageQuerySchema }) query: PageQuery,
+  ): Promise<Page<PaymentEventView>> {
+    const page = await this.listPaymentEvents.execute(
+      caller.merchantId,
+      id,
+      query.cursor ?? null,
+      query.limit,
+    );
+    return {
+      data: page.data.map(toPaymentEventView),
+      nextCursor: page.nextCursor,
+    };
   }
 }

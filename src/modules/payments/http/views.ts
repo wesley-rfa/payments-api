@@ -1,4 +1,5 @@
 import type { Payment } from '../domain/payment.js';
+import type { PaymentEvent } from '../domain/payment-event.js';
 
 export interface PaymentView {
   id: string;
@@ -35,4 +36,22 @@ export const toPaymentView = (payment: Payment): PaymentView => ({
   canceledAt: iso(payment.canceledAt),
   createdAt: payment.createdAt.toISOString(),
   updatedAt: payment.updatedAt.toISOString(),
+});
+
+export interface PaymentEventView {
+  id: string;
+  type: string;
+  fromStatus: string | null;
+  toStatus: string;
+  failureCode: string | null;
+  occurredAt: string;
+}
+
+export const toPaymentEventView = (event: PaymentEvent): PaymentEventView => ({
+  id: event.id,
+  type: event.type,
+  fromStatus: event.fromStatus,
+  toStatus: event.toStatus,
+  failureCode: event.failureCode,
+  occurredAt: event.occurredAt.toISOString(),
 });

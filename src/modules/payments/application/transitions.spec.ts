@@ -8,6 +8,7 @@ import {
 } from '../domain/ports.js';
 import { MemoryPayments } from '../testing/memory-payments.spec-helper.js';
 import { ConfirmPayment } from './confirm-payment.js';
+import { ListPaymentEvents } from './list-payment-events.js';
 import { CancelPayment, CapturePayment } from './settle-payment.js';
 
 class StubProvider extends PaymentProvider {
@@ -250,5 +251,32 @@ describe('CapturePayment and CancelPayment', () => {
     );
     expect(error).toMatchObject({ code: 'RESOURCE_NOT_FOUND' });
     expect(provider.void).not.toHaveBeenCalled();
+  });
+});
+
+describe('ListPaymentEvents', () => {
+  it('lists oldest first with a cursor, and 404 for another merchant', async () => {
+    const { payments, provider, payment } = await setup();
+    provider.authorize.mockResolvedValue(AUTHORIZED);
+    await new ConfirmPayment(payments, provider).execute(
+      'm1',
+      payment.id,
+      'pm_test_success',
+    );
+    await new CapturePayment(payments, provider).execute('m1', payment.id);
+    const list = new ListPaymentEvents(payments);
+
+    const first = await list.execute('m1', payment.id, null, 2);
+    expect(first.data.map((e) => e.type)).toEqual(['created', 'authorized']);
+    expect(first.nextCursor).not.toBeNull();
+    const second = await list.execute('m1', payment.id, first.data[1]!.id, 2);
+    expect(second.data.map((e) => e.type)).toEqual(['captured']);
+    expect(second.nextCursor).toBeNull();
+
+    expect(
+      await errorOf(list.execute('m2', payment.id, null, 2)),
+    ).toMatchObject({
+      code: 'RESOURCE_NOT_FOUND',
+    });
   });
 });

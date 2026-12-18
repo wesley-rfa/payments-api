@@ -4,6 +4,7 @@ import { ConfirmPayment } from './application/confirm-payment.js';
 import { CreatePayment } from './application/create-payment.js';
 import { CancelPayment, CapturePayment } from './application/settle-payment.js';
 import { GetPayment } from './application/get-payment.js';
+import { ListPaymentEvents } from './application/list-payment-events.js';
 import { ListPayments } from './application/list-payments.js';
 import { PaymentProvider, PaymentRepository } from './domain/ports.js';
 import { PaymentsController } from './http/payments.controller.js';
@@ -20,6 +21,7 @@ import { ProviderClient } from './infrastructure/provider-client.js';
     ConfirmPayment,
     CapturePayment,
     CancelPayment,
+    ListPaymentEvents,
     { provide: PaymentRepository, useClass: PrismaPaymentRepository },
     { provide: PaymentProvider, useClass: ProviderClient },
   ],
