@@ -113,7 +113,7 @@ description: "Task list for 000-project-foundation"
 
 **Independent Test**: a commit with a lint error and a commit with message `fixed stuff` are rejected; a PR shows all checks
 
-- [ ] T030 [P] [US5] Add husky (`prepare` script), .husky/pre-commit (`npx lint-staged && npm run typecheck && npm test`), .husky/commit-msg (`npx --no -- commitlint --edit "$1"`), lint-staged config in package.json and commitlint.config.js (config-conventional); verify both rejections manually
+- [X] T030 [P] [US5] Add husky (`prepare` script), .husky/pre-commit (`npx lint-staged && npm run typecheck && npm test`), .husky/commit-msg (`npx --no -- commitlint --edit "$1"`), lint-staged config in package.json and commitlint.config.js (config-conventional); verify both rejections manually
 - [ ] T031 [P] [US5] Add .github/workflows/ci.yml (research R13, R14): `quality` (lint, typecheck, format check), `test` (`npm run test:cov` on the runner's Docker), `docker` (build image, run it, assert `whoami` is `node` and `/health/live` answers); Node from .nvmrc; npm cache
 - [ ] T032 [P] [US5] Add .github/workflows/codeql.yml (javascript-typescript, on PR and weekly) and .github/dependabot.yml (weekly: npm, github-actions, docker)
 
