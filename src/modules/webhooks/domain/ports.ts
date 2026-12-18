@@ -55,3 +55,52 @@ export abstract class WebhookEndpointRepository {
   /** Soft delete: wipes the secret and cancels pending deliveries. False if not found. */
   abstract delete(merchantId: string, id: string): Promise<boolean>;
 }
+
+/** A delivery claimed for one attempt, with what is needed to send it. */
+export interface ClaimedDelivery {
+  id: string;
+  endpointId: string;
+  merchantId: string;
+  eventId: string;
+  eventType: string;
+  body: string;
+  correlationId: string | null;
+  /** Attempts made before this one. */
+  attempts: number;
+  url: string;
+  secretCiphertext: string;
+  leaseToken: string;
+}
+
+export interface ClaimOptions {
+  /** How many deliveries to claim at most (free worker slots). */
+  limit: number;
+  leaseMs: number;
+  /** Active leases allowed per endpoint, across all instances. */
+  maxInFlightPerEndpoint: number;
+}
+
+export interface AttemptRecord {
+  at: Date;
+  statusCode: number | null;
+  error: string | null;
+  next:
+    | { status: 'delivered' }
+    | { status: 'dead' }
+    | { status: 'pending'; retryInMs: number };
+}
+
+export abstract class WebhookDeliveryRepository {
+  /** Leases due deliveries of enabled endpoints (research R4). */
+  abstract claim(options: ClaimOptions): Promise<ClaimedDelivery[]>;
+
+  /**
+   * Records an attempt, only if the lease is still this one and the delivery
+   * is still pending. False when a later claim, a resend or a cancel won.
+   */
+  abstract recordAttempt(
+    id: string,
+    leaseToken: string,
+    record: AttemptRecord,
+  ): Promise<boolean>;
+}
