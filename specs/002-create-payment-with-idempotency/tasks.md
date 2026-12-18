@@ -11,7 +11,7 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Install `@nestjs/schedule` (package.json, package-lock.json)
+- [X] T001 Install `@nestjs/schedule` (package.json, package-lock.json)
 - [ ] T002 Add to prisma/schema.prisma the `Payment` model per data-model.md `Payment.id`, `Payment.merchantId`, `Payment.amount` (BigInt), `Payment.currency` (Char(3)), `Payment.status` (enum `PaymentStatus` mapped to `payment_status`, value `pending`), `Payment.description` (VarChar(255), nullable), `Payment.metadata` (Json, default `{}`), `Payment.idempotencyKey` (VarChar(255)), `Payment.createdAt`/`updatedAt`, unique `(merchantId, idempotencyKey)`, index `(merchantId, id)`, `onDelete: Restrict`; and the `IdempotencyRecord` model (`@@map("idempotency_keys")`) per data-model.md `IdempotencyRecord.scope`, `.key`, `.fingerprint` (Char(64)), `.state` (enum `IdempotencyState` → `idempotency_state`: `in_progress`, `completed`), `.lockToken`, `.lockedAt`, `.responseStatus`, `.responseBody` (Text), `.createdAt`, `.expiresAt` (index), unique `(scope, key)`; create the migration with `prisma migrate dev --create-only` and add by hand `CHECK (amount BETWEEN 1 AND 999999999999)` and `CHECK (currency IN ('BRL','USD','EUR'))` (research R10); extend test/migrations.e2e-spec.ts to prove both CHECKs reject bad rows
 
 ## Phase 2: Foundational (blocking): the idempotency layer
