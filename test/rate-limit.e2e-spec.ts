@@ -5,7 +5,7 @@ import {
 } from '@testcontainers/redis';
 import request from 'supertest';
 import { REDIS_IMAGE } from './setup/containers.global-setup.js';
-import { createTestApp } from './support/create-test-app.js';
+import { createTestApp, waitUntilReady } from './support/create-test-app.js';
 import { bearer, onboardMerchant } from './support/merchants.js';
 
 type Http = ReturnType<NestExpressApplication['getHttpServer']>;
@@ -27,6 +27,7 @@ describe('Rate limit per API key (e2e, User Story 5)', () => {
     apps = [await createTestApp(env), await createTestApp(env)];
     http = apps[0]!.getHttpServer();
     otherInstance = apps[1]!.getHttpServer();
+    await Promise.all([waitUntilReady(http), waitUntilReady(otherInstance)]);
   });
   afterAll(async () => {
     await Promise.all(apps.map((app) => app.close()));

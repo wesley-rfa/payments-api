@@ -48,3 +48,20 @@ export async function createTestApp(
   await app.init();
   return app;
 }
+
+/**
+ * Waits until readiness answers 200. Use it before tests whose results depend
+ * on Redis counting: while Redis is still connecting, rate limiting fails open.
+ */
+export async function waitUntilReady(
+  http: ReturnType<NestExpressApplication['getHttpServer']>,
+): Promise<void> {
+  const { default: request } = await import('supertest');
+  await vi.waitFor(
+    async () => {
+      const res = await request(http).get('/health/ready');
+      expect(res.status).toBe(200);
+    },
+    { timeout: 15_000, interval: 200 },
+  );
+}

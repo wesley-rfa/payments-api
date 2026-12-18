@@ -32,7 +32,7 @@ Product or ownership questions the agent must not decide alone. Add the answer a
 ## 5. Limit on active API keys per merchant
 
 - **Question:** Should a merchant have a maximum number of active keys?
-- **Current behavior (001):** No limit.
+- **Current behavior (001):** No limit. Because the rate limit is per key, a merchant with N keys gets N times the request quota. A cap on keys, or a second limit per merchant, would close that.
 - **Status:** open
 
 ## 6. Merchant self-service sign-up
@@ -45,4 +45,10 @@ Product or ownership questions the agent must not decide alone. Add the answer a
 
 - **Question:** If a merchant loses all of its key secrets, how does it regain access? Should the operator be able to issue a key for an existing merchant?
 - **Current behavior (001):** No recovery path; the merchant cannot revoke its last key through the API, but if every secret is lost a new key can only be created by someone with database access.
+- **Status:** open
+
+## 8. Valid keys from a blocked address
+
+- **Question:** When one client address has failed authentication too often, should a valid key sent from that address still be accepted?
+- **Current behavior (001):** No. The address is blocked for the rest of the minute, whatever the key, so the limit cannot be bypassed by mixing in a valid key. Behind a shared network (NAT), one misbehaving client can therefore block others at the same address for up to a minute.
 - **Status:** open

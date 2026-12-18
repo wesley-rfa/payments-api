@@ -29,6 +29,7 @@ describe('validateEnv', () => {
       LOG_PRETTY: false,
       RATE_LIMIT_PER_MINUTE: 100,
       AUTH_FAILURE_LIMIT_PER_MINUTE: 20,
+      TRUST_PROXY: 0,
     });
   });
 
@@ -144,6 +145,6 @@ describe('validateEnv', () => {
 
   it('exposes the full list of setting names', () => {
     expect(ENV_KEYS).toContain('DATABASE_URL');
-    expect(ENV_KEYS).toHaveLength(13);
+    expect(ENV_KEYS).toHaveLength(14);
   });
 });

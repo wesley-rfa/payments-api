@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import request from 'supertest';
 import { REDIS_IMAGE } from './setup/containers.global-setup.js';
-import { createTestApp } from './support/create-test-app.js';
+import { createTestApp, waitUntilReady } from './support/create-test-app.js';
 import { bearer, onboardMerchant } from './support/merchants.js';
 
 const docker = (...args: string[]) => promisify(execFile)('docker', args);
@@ -33,13 +33,7 @@ describe('Rate limit fails open (e2e, User Story 5)', () => {
     });
     http = app.getHttpServer();
     // Start from a connected Redis, so no startup warning is logged first.
-    await vi.waitFor(
-      async () => {
-        const res = await request(http).get('/health/ready');
-        expect(res.status).toBe(200);
-      },
-      { timeout: 15_000, interval: 200 },
-    );
+    await waitUntilReady(http);
     ({ key } = await onboardMerchant(http));
   });
   beforeEach(() => {

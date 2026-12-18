@@ -4,6 +4,7 @@ import { PrismaService } from '../src/infrastructure/prisma/prisma.service.js';
 import { generateApiKey } from '../src/modules/merchants/domain/api-key-secret.js';
 import { PrismaApiKeyRepository } from '../src/modules/merchants/infrastructure/prisma-api-key.repository.js';
 import { PrismaMerchantRepository } from '../src/modules/merchants/infrastructure/prisma-merchant.repository.js';
+import { KEY_TRANSACTION_OPTIONS } from '../src/modules/merchants/infrastructure/prisma-api-key.repository.js';
 import { AppException } from '../src/shared/errors/app.exception.js';
 import { createTestApp } from './support/create-test-app.js';
 import { uniqueEmail } from './support/merchants.js';
@@ -130,5 +131,23 @@ describe('Merchant and API key repositories (e2e)', () => {
     expect(first).toBeInstanceOf(Date);
     await keys.touchLastUsed((await keys.findByPrefix(key.prefix))!.id);
     expect((await keys.findByPrefix(key.prefix))!.lastUsedAt).toEqual(first);
+  });
+
+  it('answers 503 instead of waiting forever for a stuck merchant lock', async () => {
+    const { merchant } = await createMerchant();
+    const original = KEY_TRANSACTION_OPTIONS.lockTimeoutMs;
+    KEY_TRANSACTION_OPTIONS.lockTimeoutMs = 200;
+    try {
+      const holder = keys.withMerchantLock(merchant.id, () => sleep(1_000));
+      await sleep(100);
+      const error = await keys
+        .withMerchantLock(merchant.id, async () => 'never')
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(AppException);
+      expect((error as AppException).code).toBe('SERVICE_UNAVAILABLE');
+      await holder;
+    } finally {
+      KEY_TRANSACTION_OPTIONS.lockTimeoutMs = original;
+    }
   });
 });

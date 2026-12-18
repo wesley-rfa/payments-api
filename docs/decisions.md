@@ -168,7 +168,7 @@ One entry per relevant decision: context, decision, alternatives, consequence. N
   - bcrypt or argon2. They are slow on purpose, to protect weak passwords. A random 256-bit secret cannot be guessed, so the slowness would only add ~50–100 ms to every request.
   - Encrypting keys so they can be shown again. That adds another secret to protect and breaks "shown once".
   - Looking the key up by its hash. That is also safe, but the prefix gives a readable hint and an explicit constant-time comparison.
-- **Consequence:** A leaked database does not reveal usable keys. A lost key cannot be recovered, only replaced. The `sk_test_` marker lets secret scanners recognize leaked keys.
+- **Consequence:** A leaked database does not reveal usable keys. A lost key cannot be recovered, only replaced. The `sk_test_` marker lets secret scanners recognize leaked keys. CodeQL's "insufficient password hash" rule flags the SHA-256 calls, because it treats anything named like a key or password as a human password. That rule is right for passwords people choose (low entropy, guessable), not for 256 random bits, so those alerts are false positives for this design.
 
 ## 021 — Protected by default: one global auth guard
 
@@ -196,26 +196,37 @@ One entry per relevant decision: context, decision, alternatives, consequence. N
   - The community Redis storage, which hides the mechanics.
   - Sliding window or token bucket, which are more precise but need more code.
   - Fail closed (reject when Redis is down), which would turn a cache outage into a full outage.
-- **Consequence:** While Redis is down, requests are not limited at all. We accept that for availability, and the warning in the logs shows it is happening. A fixed window allows up to twice the limit around a window boundary.
+- **Consequence:**
+  - While Redis is down, requests are not limited at all. We accept that for availability, and the warning in the logs shows it is happening.
+  - A fixed window allows up to twice the limit around a window boundary.
+  - The limit is per key, and a merchant may create keys freely, so a merchant with many keys gets many quotas (open question 5).
+  - Authentication runs before the rate limit, so a key that is already over its limit still costs one indexed database lookup per request. A short in-process cache of valid keys would avoid it, but would also delay revocation by the cache time.
 
 ## 023 — Limit on failed authentications per client address
 
 - **Context:** The operator key could be guessed by brute force, and every well-formed but invalid key costs a database lookup.
-- **Decision:** `AuthGuard` counts failed authentications per client IP in the same Redis storage (`authfail:<ip>`, one-minute window, `AUTH_FAILURE_LIMIT_PER_MINUTE`, 20 by default). The counter is read before any lookup. Above the limit the answer is `429` with `Retry-After`, even for a valid key, until the window ends.
+- **Decision:** `AuthGuard` counts failed authentications per client IP in the same Redis storage (`authfail:<ip>`, one-minute window, `AUTH_FAILURE_LIMIT_PER_MINUTE`, 20 by default). The counter is read before any lookup. Once it reaches the limit, every further attempt from that address gets `429` with `Retry-After`, even with a valid key, until the window ends.
+  - `TRUST_PROXY` (number of proxies in front, 0 by default) tells Express to take the client address from `X-Forwarded-For`. With 0 the header is ignored, so a client cannot forge its address to get a fresh counter.
 - **Alternatives:**
   - No limit. Merchant keys cannot be guessed anyway, but the operator key and the database load stay exposed.
   - Rate limiting all unauthenticated traffic, which would also throttle health checks.
-- **Consequence:** Behind a proxy or load balancer, Express must be told to trust it (`trust proxy`), otherwise all clients share the proxy's address. This is not configured yet, because the local stack has no proxy.
+- **Consequence:**
+  - Behind a load balancer, `TRUST_PROXY` must be set. Otherwise every client shares the proxy's address, and 20 bad requests from anyone would block everyone for a minute.
+  - **Known limit: bursts.** Reading the counter and counting the failure are two separate Redis calls. Requests sent all at once all read the old count before any failure is counted, so one burst can do more lookups than the limit; the limit stops sustained guessing, minute after minute. The atomic version would reserve an attempt before the lookup, but then 20 legitimate requests in flight at the same moment from one address would also be blocked. We prefer not blocking real traffic. A strong operator key (at least 32 random characters) makes guessing it hopeless anyway.
+  - IPv6 addresses are counted one by one, not grouped by network. The API listens on IPv4 only today.
 
 ## 024 — Merchant row lock for key changes
 
 - **Context:** A merchant must always keep at least one active key, and a key must be rotated only once. Two concurrent requests could both see "two active keys" and both revoke one.
-- **Decision:** Creating, rotating and revoking a key run in one transaction that first locks the merchant's row (`SELECT … FOR UPDATE`). Changes to the keys of one merchant therefore run one at a time. The transaction waits at most 5 s for the lock and runs at most 10 s.
+- **Decision:** Creating, rotating and revoking a key run in one transaction that first locks the merchant's row (`SELECT … FOR UPDATE`). Changes to the keys of one merchant therefore run one at a time. Three limits apply:
+  - `lock_timeout` (5 s): how long to wait for the lock. When it runs out, the answer is `503 SERVICE_UNAVAILABLE`, not a 500.
+  - Prisma's `maxWait` (5 s): how long to wait for a free database connection to start the transaction.
+  - Prisma's `timeout` (10 s): how long the whole transaction may run.
 - **Alternatives:**
   - `SERIALIZABLE` isolation with retries, which is correct but needs a retry loop.
   - An optimistic version column, which has the same retry problem.
   - A database constraint, which cannot express "at least one active key".
-- **Consequence:** Twenty parallel rotations of one key give exactly one success and nineteen `409 API_KEY_REVOKED` (tested). Requests wait only behind requests of the same merchant.
+- **Consequence:** Twenty parallel rotations of one key give exactly one success and nineteen `409 API_KEY_REVOKED` (tested). Only requests of the same merchant wait for each other's lock. While they wait, though, each one holds a database connection (the pool has 10), so a merchant sending many key changes at once could briefly slow other requests. Key changes are rare and take milliseconds, so this is acceptable.
 
 ## 025 — UUID v7 ids and keyset pagination
 

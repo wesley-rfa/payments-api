@@ -117,7 +117,7 @@ and never translated; `title`, `detail` and field `message`s follow the `Accept-
 
 - **Status:** 429
 - **Title (en):** Too many requests
-- **When:** The client sent too many requests in a time window: more than `RATE_LIMIT_PER_MINUTE` requests with one API key, or more than `AUTH_FAILURE_LIMIT_PER_MINUTE` failed authentications from one client address. The `Retry-After` header says how many seconds to wait.
+- **When:** The client sent too many requests in a time window: more than `RATE_LIMIT_PER_MINUTE` requests with one API key, or, after `AUTH_FAILURE_LIMIT_PER_MINUTE` failed authentications from one client address within a minute, any further attempt from it (even with a valid key). The `Retry-After` header says how many seconds to wait.
 
 ## INTERNAL_ERROR
 

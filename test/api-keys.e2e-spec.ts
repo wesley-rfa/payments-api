@@ -176,7 +176,14 @@ describe('API keys (e2e, User Story 3)', () => {
       api(key).revoke(second.id),
       api(second.key!).revoke(apiKeyId),
     ]);
-    expect(results.map((r) => r.status)).toContain(204);
+    const statuses = results.map((r) => r.status);
+    expect(statuses).toContain(204);
+    // The other request either lost the race (409) or its own key was the
+    // one revoked first (401). It never succeeds too.
+    expect(statuses.filter((s) => s === 204)).toHaveLength(1);
+    for (const status of statuses.filter((s) => s !== 204)) {
+      expect([401, 409]).toContain(status);
+    }
     expect(
       await prisma.apiKey.count({
         where: { merchantId: merchant.id, revokedAt: null },

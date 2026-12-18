@@ -75,8 +75,8 @@ services:
       PORT: 3100
       # pino-pretty is a dev dependency, absent from the production image.
       LOG_PRETTY: 'false'
-      # Development fallback when .env is missing; matches .env.example.
-      OPERATOR_API_KEY: ${OPERATOR_API_KEY:-dev-operator-key-change-me-0123456789}
+      # Required: comes from .env (cp .env.example .env); no built-in default.
+      OPERATOR_API_KEY: ${OPERATOR_API_KEY:?set OPERATOR_API_KEY in .env (cp .env.example .env)}
     ports:
       - '3100:3100'
     depends_on:

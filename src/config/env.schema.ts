@@ -72,6 +72,7 @@ export const envSchema = z
     ),
     RATE_LIMIT_PER_MINUTE: setting(intInRange(1, 100_000, 100)),
     AUTH_FAILURE_LIMIT_PER_MINUTE: setting(intInRange(1, 10_000, 20)),
+    TRUST_PROXY: setting(intInRange(0, 10, 0)),
   })
   // `when` keeps this check running even if other settings are invalid, so every
   // problem is listed in one run.

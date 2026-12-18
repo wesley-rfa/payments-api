@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
+import { AppException } from '../../../shared/errors/app.exception.js';
 import type { ApiKey, NewApiKey, StoredApiKey } from '../domain/api-key.js';
 import {
   ApiKeyRepository,
@@ -8,8 +9,35 @@ import {
 } from '../domain/ports.js';
 import { toApiKey, toKeyData, toStoredApiKey } from './prisma-mappers.js';
 
-/** Waits for the merchant lock at most this long, and runs at most this long. */
-export const KEY_TRANSACTION_OPTIONS = { maxWait: 5_000, timeout: 10_000 };
+/**
+ * - maxWait: how long to wait for a pool connection to start the transaction.
+ * - timeout: how long the whole transaction may run.
+ * - lockTimeoutMs: how long to wait for the merchant row lock (Postgres
+ *   `lock_timeout`), so a stuck lock fails fast with 503 instead of a 500.
+ */
+export const KEY_TRANSACTION_OPTIONS = {
+  maxWait: 5_000,
+  timeout: 10_000,
+  lockTimeoutMs: 5_000,
+};
+
+/** Postgres lock_timeout, statement_timeout; Prisma transaction timeouts. */
+const BUSY_POSTGRES_CODES = new Set(['55P03', '57014']);
+const BUSY_PRISMA_CODES = new Set(['P2024', 'P2028']);
+
+/** True when the database gave up waiting (lock, statement or transaction). */
+export function isBusyError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  const { code, meta } = error as {
+    code?: unknown;
+    meta?: { driverAdapterError?: { cause?: { originalCode?: unknown } } };
+  };
+  const pgCode = meta?.driverAdapterError?.cause?.originalCode;
+  return (
+    (typeof code === 'string' && BUSY_PRISMA_CODES.has(code)) ||
+    (typeof pgCode === 'string' && BUSY_POSTGRES_CODES.has(pgCode))
+  );
+}
 
 @Injectable()
 export class PrismaApiKeyRepository extends ApiKeyRepository {
@@ -44,16 +72,29 @@ export class PrismaApiKeyRepository extends ApiKeyRepository {
         AND (last_used_at IS NULL OR last_used_at < now() - interval '60 seconds')`;
   }
 
-  withMerchantLock<T>(
+  async withMerchantLock<T>(
     merchantId: string,
     work: (tx: MerchantKeysTransaction) => Promise<T>,
   ): Promise<T> {
-    return this.prisma.$transaction(async (tx) => {
-      // Row lock on the parent: key changes of one merchant run one at a time,
-      // so "at least one active key" is checked and kept atomically.
-      await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantId}::uuid FOR UPDATE`;
-      return work(scopedKeys(tx, merchantId));
-    }, KEY_TRANSACTION_OPTIONS);
+    const { maxWait, timeout, lockTimeoutMs } = KEY_TRANSACTION_OPTIONS;
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          // Transaction-local, like SET LOCAL, but with a bound parameter.
+          await tx.$queryRaw`SELECT set_config('lock_timeout', ${`${lockTimeoutMs}ms`}, true)`;
+          // Row lock on the parent: key changes of one merchant run one at a
+          // time, so "at least one active key" is checked and kept atomically.
+          await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantId}::uuid FOR UPDATE`;
+          return work(scopedKeys(tx, merchantId));
+        },
+        { maxWait, timeout },
+      );
+    } catch (error) {
+      if (isBusyError(error)) {
+        throw new AppException('SERVICE_UNAVAILABLE', {}, { cause: error });
+      }
+      throw error;
+    }
   }
 }
 
