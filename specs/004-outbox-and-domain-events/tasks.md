@@ -49,7 +49,7 @@
   - publish latency at p95 is under 2 s over 50 changes (SC-003);
   - with the app's relay stopped, two `OutboxRelay` instances loop `runOnce()` concurrently over 1,000 inserted rows: the tap receives exactly 1,000 messages with distinct ids, and every row is published (SC-006);
   - a message with no queue bound (a type nobody consumes) is not marked published.
-- [ ] T009 [US1] Write test/outbox-outage.e2e-spec.ts, using the isolated stack:
+- [X] T009 [US1] Write test/outbox-outage.e2e-spec.ts, using the isolated stack:
   - with the broker paused while 100 changes are made, the requests succeed and no row is published or counted as an attempt; after unpausing, all 100 are published within 10 s (SC-002);
   - a spawned app with the relay disabled makes changes and is killed with `SIGKILL`; a second spawned app with the relay enabled publishes them (SC-004).
 
