@@ -252,3 +252,81 @@ One entry per relevant decision: context, decision, alternatives, consequence. N
 - **Context:** Principle IV asks every write endpoint to accept an `Idempotency-Key`.
 - **Decision:** The 001 write endpoints (create merchant, create, rotate and revoke key) do not have it yet. Feature 002 builds the idempotency layer once and applies it to them too.
 - **Consequence:** Until 002, retrying a create or rotate request creates another key. Revoke is already idempotent.
+- **Status:** resolved by feature 002 (decision 029): all four endpoints accept an optional `Idempotency-Key`.
+
+## 028 — Idempotency records live in PostgreSQL, not Redis
+
+- **Context:** A merchant retries a payment request when the network fails. The API must remember which keys it has already seen. The first plan said Redis.
+- **Decision:** A table `idempotency_keys`, with a unique index on `(scope, key)`. The scope is the caller (`merchant:<id>` or `operator`), so two merchants can use the same key value.
+- **Alternatives:**
+  - Redis `SET NX` with a TTL: fast and expires by itself. But Redis may evict keys when memory runs short, and then a retry would create a second payment without anyone noticing. It also cannot be in the same database as the payment.
+  - `@nestjs/idempotency`: works, but hides exactly the mechanics this project wants to show.
+- **Consequence:** One extra table and a purge job (decision 034). Records survive restarts and can be inspected with SQL.
+
+## 029 — Claiming a key with one SQL statement
+
+- **Context:** Fifty identical requests can arrive at the same moment. Exactly one must run.
+- **Decision:** `INSERT … ON CONFLICT (scope, key) DO UPDATE … WHERE <expired or stuck> RETURNING id`.
+  - New key: the row is inserted, and this request owns it.
+  - Expired (older than 24 h) or stuck (in progress for more than 60 s): the same statement takes it over and resets every column.
+  - Otherwise no row comes back: another request owns the key.
+
+  Postgres decides on the unique index, so there is no gap between "check" and "insert". The four write endpoints of feature 001 use the same mechanism, with the header optional.
+
+- **Alternatives:** `SELECT` then `INSERT` (two requests can both see "not found"); advisory locks (tied to a connection, harder to test).
+- **Consequence:** Tested with 20 concurrent claims at the store level and 50 concurrent HTTP requests: one owner, one payment.
+
+## 030 — Duplicates wait by polling, not by holding a lock
+
+- **Context:** The constitution asks that a duplicate arriving while the first request runs gets the original result, not an error.
+- **Decision:** The duplicate reads the record every 50 ms, then 100, 200, and at most 250 ms apart, for up to 10 seconds. When the first request finishes, it replays the result. If the first request failed and released the key, the duplicate runs the request itself. After 10 seconds: `409 IDEMPOTENCY_KEY_IN_PROGRESS` with `Retry-After: 1`.
+- **Alternatives:**
+  - Wait on a row lock (`SELECT … FOR UPDATE`). Each waiting request would hold a database connection. Fifty duplicates against a pool of 10 connections would starve the one request that does the work.
+  - Answer `409` at once (Stripe does this). Simpler, but it is not the "original result".
+- **Consequence:** Waiting costs a few cheap reads and no connection in between.
+
+## 031 — A lock token, and which errors release the key
+
+- **Context:** A slow request might finish after its key was taken over by a retry. It must not overwrite the new owner's record.
+- **Decision:**
+  - Each claim gets a random `lock_token`. Completing or releasing only works with the current token (`WHERE id = ? AND lock_token = ?`).
+  - Known errors (validation, conflicts, the `503` of a lock timeout) happen before anything is saved, so the key is released at once and the client may retry.
+  - Unexpected errors (a lost connection, a timeout after the database already committed) may have saved something. The key stays locked and goes stale after 60 seconds.
+  - If storing the result fails, the client still gets its answer and a warning is logged.
+- **Consequence:** The stored result always belongs to the request that is really running.
+
+## 032 — A payment's key is bound to it forever
+
+- **Context:** The idempotency record and the payment are saved in different transactions. If the server stops between the two, a retry would run again.
+- **Decision:** The `payments` table also has `UNIQUE (merchant_id, idempotency_key)`, and it never expires. When an insert hits it, the API loads the existing payment. It returns that payment if the request is the same (amount, currency, description, metadata), and `422 IDEMPOTENCY_KEY_MISMATCH` otherwise.
+- **Alternatives:** One transaction for both, which means passing the transaction from the interceptor into the use case. That is a lot of machinery for the same guarantee.
+- **Consequence:**
+  - At most one payment per merchant and key, even after a crash. Tested by faking a crash: the record is left "in progress" with an old lock.
+  - After the 24-hour record expires, the same request still returns the same payment, and a different one still gets `422`.
+  - **Known limit:** the 001 endpoints have no such second constraint. A crash in the middle of creating a key, followed by a retry after 60 seconds, can create a second key. Onboarding is still protected by the unique email, and rotation answers `409 API_KEY_REVOKED`.
+
+## 033 — What counts as "the same request", and what is stored
+
+- **Decision:**
+  - The fingerprint is the SHA-256 of the method, the path (lower case, no trailing slash) and the body as canonical JSON (keys sorted, no spaces). Headers do not count, so `Accept-Language` does not matter.
+  - The canonical JSON is written straight to a string. Building a new object would silently drop a `__proto__` key and hide a difference.
+  - Only 2xx results are stored, as text (`TEXT`, not `JSONB`, which reorders keys), so a replay is byte-identical to the original.
+  - A response with a new API key is stored with `key: null`. A replay therefore never shows the secret again.
+- **Constitution deviation:** principle IV says retries get "the original result", and principle VI says only hashes of keys are stored. A replay of a key creation cannot satisfy both, so VI wins. Open question 10 asks whether the platform should keep the secret encrypted for a short time instead.
+- **Consequence:** Replays answer in about 4 ms at p95 locally (SC-005 target: 50 ms).
+
+## 034 — Purging expired records
+
+- **Decision:** Every 10 minutes (`@nestjs/schedule`), delete expired records in batches of 1000 until a batch comes back short. The `DELETE` repeats the "expired" condition and uses `FOR UPDATE SKIP LOCKED`, so a record that a request is taking over at that moment is not deleted.
+- **Alternatives:** Partitioning the table by day, or `pg_cron`. Both are more than this needs.
+- **Consequence:** The table stays small. Several instances purging at the same time is harmless.
+
+## 035 — Payment amounts and technical bounds
+
+- **Decision:**
+  - `amount BIGINT` with `CHECK (amount BETWEEN 1 AND 999999999999)`, and `currency CHAR(3)` with `CHECK (currency IN ('BRL','USD','EUR'))`. The database refuses impossible values even if a bug lets them through.
+  - Prisma returns `bigint`, and the mapper converts it to `number`. The `CHECK` keeps every value far below `Number.MAX_SAFE_INTEGER`, so the conversion is exact.
+  - Text fields reject control characters: Postgres cannot store U+0000, which would otherwise end in a 500.
+  - Technical bounds: description up to 255 characters; metadata up to 20 keys, keys of 1–40 characters, values up to 500 characters; replays kept 24 hours; waits of 10 seconds; stale locks after 60 seconds. These keep rows small and are not business rules (open questions 9 and 11).
+- **Alternatives:** `INTEGER` caps out near 21 million in two-decimal currencies. `NUMERIC` invites decimal arithmetic in JavaScript.
+- **Consequence:** Money is always an exact integer, from the API to the database.

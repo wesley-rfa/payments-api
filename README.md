@@ -15,17 +15,17 @@ and every technical decision is recorded in plain language in [`docs/decisions.m
 
 ## Roadmap
 
-| #   | Feature                                                                                                  | Status  |
-| --- | -------------------------------------------------------------------------------------------------------- | ------- |
-| 000 | [Project foundation](specs/000-project-foundation/spec.md): config, errors, i18n, health, shutdown, CI   | ✅ done |
-| 001 | [Merchants and API keys](specs/001-merchants-and-api-keys/spec.md): hashed keys, rotation, rate limiting | ✅ done |
-| 002 | Create payment with idempotency keys                                                                     | planned |
-| 003 | Payment state machine and fake provider                                                                  | planned |
-| 004 | Transactional outbox and domain events                                                                   | planned |
-| 005 | Merchant webhooks with HMAC signatures, retries and a dead-letter queue                                  | planned |
-| 006 | Full and partial refunds                                                                                 | planned |
-| 007 | Observability (OpenTelemetry, Prometheus) and OpenAPI                                                    | planned |
-| 008 | Load testing (k6) and showcase                                                                           | planned |
+| #   | Feature                                                                                                                                        | Status  |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| 000 | [Project foundation](specs/000-project-foundation/spec.md): config, errors, i18n, health, shutdown, CI                                         | ✅ done |
+| 001 | [Merchants and API keys](specs/001-merchants-and-api-keys/spec.md): hashed keys, rotation, rate limiting                                       | ✅ done |
+| 002 | [Create payment with idempotency keys](specs/002-create-payment-with-idempotency/spec.md): exactly once under retries, concurrency and crashes | ✅ done |
+| 003 | Payment state machine and fake provider                                                                                                        | planned |
+| 004 | Transactional outbox and domain events                                                                                                         | planned |
+| 005 | Merchant webhooks with HMAC signatures, retries and a dead-letter queue                                                                        | planned |
+| 006 | Full and partial refunds                                                                                                                       | planned |
+| 007 | Observability (OpenTelemetry, Prometheus) and OpenAPI                                                                                          | planned |
+| 008 | Load testing (k6) and showcase                                                                                                                 | planned |
 
 ## Architecture
 
@@ -36,11 +36,12 @@ flowchart LR
     subgraph api["payments-api · NestJS"]
         direction TB
         pipeline["helmet → request id → JSON body limit"] --> guards["auth guard → rate limit per key"]
-        guards --> routes["/v1 routes · /health/* (public)"]
+        guards --> idem["idempotency interceptor (write routes)"]
+        idem --> routes["/v1 routes · /health/* (public)"]
         routes --> filter["Problem Details filter · en / pt-BR"]
     end
 
-    api -->|Prisma 7| pg[("PostgreSQL 19")]
+    api -->|Prisma 7 · merchants, payments, idempotency records| pg[("PostgreSQL 19")]
     api -->|ioredis · rate-limit counters| redis[("Redis 8")]
     api -->|amqplib| mq[["RabbitMQ 4"]]
     orchestrator(["Orchestrator / Docker"]) -.->|/health/live · /health/ready| api
@@ -48,7 +49,35 @@ flowchart LR
 
 Business routes live under `/v1` and need an API key (`Authorization: Bearer sk_test_…`), except where marked
 public. Keys are stored only as SHA-256 hashes and compared in constant time; each key may make
-`RATE_LIMIT_PER_MINUTE` requests per minute across all API instances. Health checks live outside the version prefix:
+`RATE_LIMIT_PER_MINUTE` requests per minute across all API instances.
+
+Write routes accept an `Idempotency-Key` header (required when creating a payment). A retry with the same key and
+body returns the first answer with `Idempotent-Replayed: true` and never runs twice; concurrent duplicates wait for
+the first request and get its answer; the same key with another body gets `422`. Amounts are integer minor units
+(`1050` BRL is R$ 10,50).
+
+```mermaid
+sequenceDiagram
+    participant C as Merchant
+    participant A as API
+    participant DB as PostgreSQL
+    C->>A: POST /v1/payments (Idempotency-Key: K)
+    A->>DB: INSERT idempotency_keys … ON CONFLICT DO UPDATE … RETURNING
+    alt key is new: this request owns it
+        A->>DB: INSERT payments (unique merchant + K)
+        A->>DB: store 201 + body (token-guarded)
+        A-->>C: 201 payment
+    else same key, same body, already done
+        A-->>C: 201 same body, Idempotent-Replayed: true
+    else same key, still running
+        A->>DB: poll until done (≤ 10 s)
+        A-->>C: 201 same body (or 409 + Retry-After)
+    else same key, different body
+        A-->>C: 422 IDEMPOTENCY_KEY_MISMATCH
+    end
+```
+
+Health checks live outside the version prefix:
 
 - `/health/live` never touches dependencies.
 - `/health/ready` reports `database`, `cache` and `broker`, and answers `503` while one is down or while the service
@@ -77,6 +106,12 @@ KEY=$(curl -s -X POST localhost:3100/v1/admin/merchants -H "authorization: Beare
   -H 'content-type: application/json' -d '{"name":"Acme","email":"ops@acme.test"}' | jq -r .apiKey.key)
 curl -s localhost:3100/v1/merchants/me -H "authorization: Bearer $KEY"
 curl -s localhost:3100/v1/api-keys -H "authorization: Bearer $KEY"
+
+# Create a payment; run it twice: the second answer is a replay of the first
+curl -si -X POST localhost:3100/v1/payments -H "authorization: Bearer $KEY" \
+  -H 'content-type: application/json' -H 'idempotency-key: order-1001' \
+  -d '{"amount":1050,"currency":"BRL","description":"Order 1001"}'
+curl -s localhost:3100/v1/payments -H "authorization: Bearer $KEY"
 ```
 
 The [Bruno](https://www.usebruno.com/) collection in [`bruno/`](bruno/) has ready-made requests. Open it in Bruno
@@ -153,9 +188,10 @@ src/
 ├── health/            liveness and readiness
 ├── diagnostics/       test-only routes (absent in production)
 ├── modules/
-│   └── merchants/     domain/ application/ infrastructure/ http/: merchants and API keys
+│   ├── merchants/     domain/ application/ infrastructure/ http/: merchants and API keys
+│   └── payments/      domain/ application/ infrastructure/ http/: payments (pending, feature 002)
 ├── infrastructure/    prisma/, redis/, rabbitmq/ clients and health indicators
-├── shared/            auth (global guard), rate-limit, pagination, errors, validation, i18n, logging, http
+├── shared/            auth (global guard), rate-limit, idempotency, pagination, errors, validation, i18n, logging, http
 ├── i18n/              en and pt-BR message catalogs
 ├── app.setup.ts       HTTP pipeline shared by main.ts and the e2e tests
 ├── shutdown.ts        graceful shutdown
