@@ -11,11 +11,13 @@ import {
   HealthCheckService,
 } from '@nestjs/terminus';
 import type { Response } from 'express';
+import { Public } from '../shared/auth/decorators.js';
 import { PrismaHealthIndicator } from '../infrastructure/prisma/prisma.health.js';
 import { RabbitMqHealthIndicator } from '../infrastructure/rabbitmq/rabbitmq.health.js';
 import { RedisHealthIndicator } from '../infrastructure/redis/redis.health.js';
 
 /** Operational endpoints: outside the /v1 prefix, consumed by orchestrators. */
+@Public()
 @Controller({ path: 'health', version: VERSION_NEUTRAL })
 export class HealthController {
   constructor(

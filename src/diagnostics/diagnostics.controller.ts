@@ -12,6 +12,7 @@ import type { Redis } from 'ioredis';
 import { PrismaService } from '../infrastructure/prisma/prisma.service.js';
 import { RabbitMqConnection } from '../infrastructure/rabbitmq/rabbitmq.connection.js';
 import { REDIS_CLIENT } from '../infrastructure/redis/redis.module.js';
+import { Public } from '../shared/auth/decorators.js';
 import {
   type SlowQuery,
   slowQuerySchema,
@@ -23,6 +24,7 @@ import {
  * Test-only endpoints that exercise the error contract and graceful shutdown.
  * The module is not loaded when NODE_ENV is production.
  */
+@Public()
 @Controller({ path: 'diagnostics', version: '1' })
 export class DiagnosticsController {
   constructor(
