@@ -1,10 +1,17 @@
 import { Module } from '@nestjs/common';
 import { AppConfigModule } from './config/config.module.js';
 import { PrismaModule } from './infrastructure/prisma/prisma.module.js';
+import { RedisModule } from './infrastructure/redis/redis.module.js';
 import { AppI18nModule } from './shared/i18n/app-i18n.module.js';
 import { AppLoggerModule } from './shared/logging/logger.module.js';
 
 @Module({
-  imports: [AppConfigModule, AppLoggerModule, AppI18nModule, PrismaModule],
+  imports: [
+    AppConfigModule,
+    AppLoggerModule,
+    AppI18nModule,
+    PrismaModule,
+    RedisModule,
+  ],
 })
 export class AppModule {}
