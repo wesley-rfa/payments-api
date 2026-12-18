@@ -34,3 +34,19 @@ With both settings off, registering `https://127.0.0.1/hooks` or `http://example
 ## Success criteria checks
 
 SC-001 to SC-009: e2e suites (`test/webhook-*.e2e-spec.ts`).
+
+## Results (2026-12-18, compose stack, Node 26, RabbitMQ 4.4)
+
+Run with `WEBHOOK_ALLOW_HTTP=true`, `WEBHOOK_ALLOWED_PRIVATE_HOSTS=host.docker.internal`, `WEBHOOK_MAX_ATTEMPTS=3`
+and `WEBHOOK_RETRY_BASE_MS=1000` added to `.env` for the run, then removed.
+
+- Step 1: the receiver got `payment.created` and `payment.authorized` about 0.5 s after the requests, both with
+  `signatureValid: true` (checked with the contract's `verify` and the secret from the registration answer).
+- Step 2: with the receiver answering 500, the delivery was `pending` with `attempts: 1` after 1.5 s, and `dead` with
+  `attempts: 3`, `lastStatusCode: 500` and `nextAttemptAt: null` after 7.5 s; the receiver saw exactly 3 requests.
+- Step 3: `POST /v1/webhook-deliveries/<id>/retry` answered `202`; 1.5 s later the delivery was `delivered` with
+  `attempts: 1` and `lastStatusCode: 200`.
+- Step 4: `https://127.0.0.1/hooks` and `https://169.254.169.254/latest` answered `422 WEBHOOK_URL_NOT_ALLOWED`.
+- The API logs of the run never contain the endpoint URL (only endpoint ids).
+- Full gate on the branch: lint and typecheck clean, 566 unit and 359 e2e tests passing. Bruno collection: 35
+  requests, 80/80 assertions.
