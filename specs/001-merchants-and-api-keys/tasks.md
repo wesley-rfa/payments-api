@@ -50,7 +50,7 @@
 **Independent Test**: create, rotate, revoke, list; only the replacement works.
 
 - [X] T015 [US3] Implement `ManageApiKeys` in src/modules/merchants/application/manage-api-keys.ts (list, create, rotate, revoke with the rules of spec FR-008/FR-009 inside `inMerchantLock`) with unit tests on an in-memory repository
-- [ ] T016 [US3] Implement src/modules/merchants/http/api-keys.controller.ts (`GET /v1/api-keys` with `pageQuerySchema`, `POST /v1/api-keys`, `POST /v1/api-keys/:id/rotate`, `DELETE /v1/api-keys/:id`; `params.id` validated as UUID; views per data-model.md "Response shapes" `ApiKeyView` and `CreatedApiKey`)
+- [X] T016 [US3] Implement src/modules/merchants/http/api-keys.controller.ts (`GET /v1/api-keys` with `pageQuerySchema`, `POST /v1/api-keys`, `POST /v1/api-keys/:id/rotate`, `DELETE /v1/api-keys/:id`; `params.id` validated as UUID; views per data-model.md "Response shapes" `ApiKeyView` and `CreatedApiKey`)
 - [ ] T017 [US3] Add test/api-keys.e2e-spec.ts: list newest first without secrets or hashes; pagination with `limit=1` across 3 keys and a bad cursor → 400; create works immediately; rotate kills the old key and returns a working new one; revoke 204 and repeat 204; last active key → 409 `LAST_ACTIVE_KEY`; rotate revoked → 409 `API_KEY_REVOKED`; 20 concurrent rotations of one key, authenticated with a second key → exactly one 201, nineteen 409 `API_KEY_REVOKED`, key count +1; concurrent revocation of the last two keys leaves one active
 
 ## Phase 6: User Story 4 - Merchants are isolated (P1)
