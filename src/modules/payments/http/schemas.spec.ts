@@ -1,4 +1,8 @@
-import { createPaymentSchema, paymentIdSchema } from './schemas.js';
+import {
+  confirmPaymentSchema,
+  createPaymentSchema,
+  paymentIdSchema,
+} from './schemas.js';
 
 const valid = { amount: 1050, currency: 'BRL' };
 const parse = (body: unknown) => createPaymentSchema.safeParse(body);
@@ -66,5 +70,25 @@ describe('paymentIdSchema', () => {
       paymentIdSchema.safeParse('0193f1a0-0000-7000-8000-000000000000').success,
     ).toBe(true);
     expect(paymentIdSchema.safeParse('nope').success).toBe(false);
+  });
+});
+
+describe('confirmPaymentSchema', () => {
+  it.each(['pm_test_success', 'pm_test_flaky', 'pm_test_timeout'])(
+    'accepts the test token %s',
+    (paymentMethod) => {
+      expect(confirmPaymentSchema.safeParse({ paymentMethod }).success).toBe(
+        true,
+      );
+    },
+  );
+
+  it.each([
+    ['a missing token', {}],
+    ['an unknown token', { paymentMethod: 'pm_live_123' }],
+    ['a card number', { paymentMethod: '4242424242424242' }],
+    ['extra card fields', { paymentMethod: 'pm_test_success', cvc: '123' }],
+  ])('rejects %s', (_label, body) => {
+    expect(confirmPaymentSchema.safeParse(body).success).toBe(false);
   });
 });

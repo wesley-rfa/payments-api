@@ -37,6 +37,12 @@ describe('Payments (e2e)', () => {
         status: 'pending',
         description: 'Order 1001',
         metadata: { orderId: '1001' },
+        paymentMethod: null,
+        failureCode: null,
+        authorizedAt: null,
+        capturedAt: null,
+        failedAt: null,
+        canceledAt: null,
         createdAt: expect.any(String),
         updatedAt: expect.any(String),
       });

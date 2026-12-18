@@ -18,10 +18,13 @@ import {
   type PageQuery,
   pageQuerySchema,
 } from '../../../shared/pagination/cursor.js';
+import { ConfirmPayment } from '../application/confirm-payment.js';
 import { CreatePayment } from '../application/create-payment.js';
 import { GetPayment } from '../application/get-payment.js';
 import { ListPayments } from '../application/list-payments.js';
 import {
+  type ConfirmPaymentBody,
+  confirmPaymentSchema,
   type CreatePaymentBody,
   createPaymentSchema,
   paymentIdSchema,
@@ -35,6 +38,7 @@ export class PaymentsController {
     private readonly createPayment: CreatePayment,
     private readonly getPayment: GetPayment,
     private readonly listPayments: ListPayments,
+    private readonly confirmPayment: ConfirmPayment,
   ) {}
 
   @Post()
@@ -76,5 +80,23 @@ export class PaymentsController {
     @Param('id', { schema: paymentIdSchema }) id: string,
   ): Promise<PaymentView> {
     return toPaymentView(await this.getPayment.execute(caller.merchantId, id));
+  }
+
+  /** Optional idempotency key: the state machine already stops a second confirm. */
+  @Post(':id/confirm')
+  @HttpCode(200)
+  @Idempotent()
+  async confirm(
+    @CurrentMerchant() caller: MerchantPrincipal,
+    @Param('id', { schema: paymentIdSchema }) id: string,
+    @Body({ schema: confirmPaymentSchema }) body: ConfirmPaymentBody,
+  ): Promise<PaymentView> {
+    return toPaymentView(
+      await this.confirmPayment.execute(
+        caller.merchantId,
+        id,
+        body.paymentMethod,
+      ),
+    );
   }
 }
