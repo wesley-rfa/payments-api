@@ -14,7 +14,7 @@
 - [X] T001 Install `@nestjs/throttler` 6.8 (package.json, package-lock.json)
 - [X] T002 Add `OPERATOR_API_KEY` (required, secret, ≥ 32 chars), `RATE_LIMIT_PER_MINUTE` (1–100000, default 100) and `AUTH_FAILURE_LIMIT_PER_MINUTE` (1–10000, default 20) to src/config/env.schema.ts per data-model.md "Configuration (added)", with unit tests in src/config/env.schema.spec.ts; add both to .env.example (fake dev operator key) and set a random operator key in test/support/create-test-app.ts `testEnv()`
 - [X] T003 Add the `Merchant` and `ApiKey` models to prisma/schema.prisma per data-model.md `Merchant` and `ApiKey` (UUID v7 ids, `email` unique, `prefix` unique char(12), `hash` bytea, `(merchantId, id)` index, timestamptz(3), `onDelete: Restrict`) and create the first migration in prisma/migrations/ (`prisma migrate dev --create-only` against the local compose database)
-- [ ] T004 Run `prisma migrate deploy` against the shared Postgres container in test/setup/containers.global-setup.ts before providing `databaseUrl`; add test/support/merchants.ts with an `onboardMerchant(http, overrides?)` helper that creates a merchant with a unique email through the admin endpoint and returns `{ merchant, key }`
+- [X] T004 Run `prisma migrate deploy` against the shared Postgres container in test/setup/containers.global-setup.ts before providing `databaseUrl`; add test/support/merchants.ts with an `onboardMerchant(http, overrides?)` helper that creates a merchant with a unique email through the admin endpoint and returns `{ merchant, key }`
 
 ## Phase 2: Foundational (blocking)
 
