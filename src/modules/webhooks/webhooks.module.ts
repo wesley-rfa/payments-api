@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ManageWebhookDeliveries } from './application/manage-deliveries.js';
 import { ManageWebhookEndpoints } from './application/manage-endpoints.js';
+import { WebhookRetentionJob } from './application/webhook-retention.job.js';
 import { WebhookWorker } from './application/webhook-worker.js';
 import {
   WebhookDeliveryRepository,
@@ -25,6 +26,7 @@ import { WebhookSender } from './infrastructure/webhook-sender.js';
     WebhookDispatchConsumer,
     WebhookSender,
     WebhookWorker,
+    WebhookRetentionJob,
     ManageWebhookEndpoints,
     ManageWebhookDeliveries,
     {

@@ -178,4 +178,23 @@ export class PrismaWebhookDeliveryRepository extends WebhookDeliveryRepository {
         AND e.id = d.endpoint_id AND e.deleted_at IS NULL`;
     return updated === 1 ? this.find(merchantId, id) : null;
   }
+
+  purgeFinished(before: Date, limit: number): Promise<number> {
+    return this.prisma.$executeRaw`
+      DELETE FROM webhook_deliveries WHERE id IN (
+        SELECT id FROM webhook_deliveries
+        WHERE status <> 'pending' AND updated_at < ${before}
+        LIMIT ${limit})`;
+  }
+
+  cancelOrphaned(limit: number): Promise<number> {
+    return this.prisma.$executeRaw`
+      UPDATE webhook_deliveries
+      SET status = 'canceled', locked_until = NULL, lease_token = NULL, updated_at = now()
+      WHERE id IN (
+        SELECT d.id FROM webhook_deliveries d
+        JOIN webhook_endpoints e ON e.id = d.endpoint_id
+        WHERE d.status = 'pending' AND e.deleted_at IS NOT NULL
+        LIMIT ${limit})`;
+  }
 }

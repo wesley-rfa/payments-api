@@ -127,4 +127,10 @@ export abstract class WebhookDeliveryRepository {
     merchantId: string,
     id: string,
   ): Promise<WebhookDelivery | null>;
+
+  /** Deletes up to `limit` finished deliveries last changed before `before`. */
+  abstract purgeFinished(before: Date, limit: number): Promise<number>;
+
+  /** Cancels up to `limit` pending deliveries whose endpoint is deleted. */
+  abstract cancelOrphaned(limit: number): Promise<number>;
 }
