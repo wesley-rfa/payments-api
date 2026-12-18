@@ -1,4 +1,4 @@
-import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { inject } from 'vitest';
 
@@ -8,6 +8,7 @@ export function testEnv(
 ): Record<string, string> {
   return {
     NODE_ENV: 'test',
+    LOG_LEVEL: 'warn',
     DATABASE_URL: inject('databaseUrl'),
     REDIS_URL: inject('redisUrl'),
     RABBITMQ_URL: inject('rabbitmqUrl'),
@@ -16,18 +17,24 @@ export function testEnv(
 }
 
 /**
- * Builds the real application for e2e tests. Env is set before AppModule is
- * imported, because module options are evaluated on import.
+ * Builds the real application for e2e tests with the same HTTP pipeline as
+ * main.ts. Env is set before AppModule is imported, because some module
+ * options are evaluated on import.
  */
 export async function createTestApp(
   env: Record<string, string> = {},
-): Promise<INestApplication> {
+): Promise<NestExpressApplication> {
   Object.assign(process.env, testEnv(env));
-  const { AppModule } = await import('../../src/app.module.js');
+  const [{ AppModule }, { APP_OPTIONS, configureApp }] = await Promise.all([
+    import('../../src/app.module.js'),
+    import('../../src/app.setup.js'),
+  ]);
   const moduleRef = await Test.createTestingModule({
     imports: [AppModule],
   }).compile();
-  const app = moduleRef.createNestApplication();
+  const app =
+    moduleRef.createNestApplication<NestExpressApplication>(APP_OPTIONS);
+  configureApp(app);
   await app.init();
   return app;
 }
