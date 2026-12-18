@@ -40,7 +40,7 @@
 ## Phase 5: User Story 3 - Capture and cancel (P1)
 
 - [X] T011 [US3] Implement src/modules/payments/application/capture-payment.ts and cancel-payment.ts (cancel from `pending` and from `authorized` both call `void`, FR-008), endpoints `POST /v1/payments/:id/capture` and `/cancel` (`@HttpCode(200)`, `@Idempotent()`, no body), with unit tests for both use cases
-- [ ] T012 [US3] Extend test/payment-lifecycle.e2e-spec.ts: capture of authorized → `captured`; cancel of pending (one void row with no effect) and of authorized (one void row) → `canceled`; every rejected pair of spec US3 scenario 4 → `409` with payment and history unchanged (SC-003); capture and cancel with the provider unavailable (`failNextCalls(…, 'unavailable')`) → `503` with `Retry-After` and still `authorized`
+- [X] T012 [US3] Extend test/payment-lifecycle.e2e-spec.ts: capture of authorized → `captured`; cancel of pending (one void row with no effect) and of authorized (one void row) → `canceled`; every rejected pair of spec US3 scenario 4 → `409` with payment and history unchanged (SC-003); capture and cancel with the provider unavailable (`failNextCalls(…, 'unavailable')`) → `503` with `Retry-After` and still `authorized`
 
 ## Phase 6: User Story 4 - Concurrency (P1)
 
