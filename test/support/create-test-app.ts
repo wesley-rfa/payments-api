@@ -17,6 +17,11 @@ export function testEnv(
     REDIS_URL: inject('redisUrl'),
     RABBITMQ_URL: inject('rabbitmqUrl'),
     OPERATOR_API_KEY: TEST_OPERATOR_KEY,
+    // Counters live in the Redis shared by every test file, and all requests
+    // come from the same address and operator: high limits keep files from
+    // throttling each other. Rate-limit tests use their own Redis and limits.
+    RATE_LIMIT_PER_MINUTE: '100000',
+    AUTH_FAILURE_LIMIT_PER_MINUTE: '10000',
     ...overrides,
   };
 }

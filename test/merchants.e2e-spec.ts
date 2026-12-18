@@ -11,8 +11,7 @@ describe('Merchants (e2e)', () => {
   let prisma: PrismaService;
 
   beforeAll(async () => {
-    // Generous failure limit: this file sends many rejected requests on purpose.
-    app = await createTestApp({ AUTH_FAILURE_LIMIT_PER_MINUTE: '1000' });
+    app = await createTestApp();
     http = app.getHttpServer();
     prisma = app.get(PrismaService);
   });
@@ -124,6 +123,89 @@ describe('Merchants (e2e)', () => {
       expect(res.body.errors).toEqual([
         expect.objectContaining({ path: 'body.name' }),
       ]);
+    });
+  });
+
+  describe('authentication (User Story 2)', () => {
+    const me = (authorization?: string) => {
+      const req = request(http).get('/v1/merchants/me');
+      return authorization ? req.set('authorization', authorization) : req;
+    };
+
+    it('returns the merchant its own profile', async () => {
+      const { merchant, key } = await onboardMerchant(http, {
+        name: 'Profile',
+      });
+      const res = await me(bearer(key));
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual(merchant);
+    });
+
+    it('answers every failure with the same 401', async () => {
+      const { key, apiKeyId } = await onboardMerchant(http);
+      const revoked = await onboardMerchant(http);
+      await prisma.apiKey.update({
+        where: { id: revoked.apiKeyId },
+        data: { revokedAt: new Date() },
+      });
+      const unknown = `sk_test_${'0'.repeat(12)}_${'A'.repeat(43)}`;
+      const wrongSecret = `${key.slice(0, 21)}${'B'.repeat(43)}`;
+
+      const answers = await Promise.all([
+        me(),
+        me('Bearer'),
+        me(`Basic ${key}`),
+        me('Bearer sk_test_malformed'),
+        me(bearer(unknown)),
+        me(bearer(wrongSecret)),
+        me(bearer(revoked.key)),
+        me(bearer(TEST_OPERATOR_KEY)),
+      ]);
+      const shapes = answers.map((res) => ({
+        status: res.status,
+        authenticate: res.headers['www-authenticate'],
+        body: { ...res.body, requestId: undefined },
+      }));
+      expect(new Set(shapes.map((s) => JSON.stringify(s))).size).toBe(1);
+      expect(shapes[0]).toMatchObject({
+        status: 401,
+        authenticate: 'Bearer',
+        body: { code: 'UNAUTHORIZED' },
+      });
+      // The valid key still works.
+      expect((await me(bearer(key))).status).toBe(200);
+      expect(apiKeyId).toEqual(expect.any(String));
+    });
+
+    it('keeps health checks and diagnostics public', async () => {
+      expect((await request(http).get('/health/live')).status).toBe(200);
+      expect(
+        (await request(http).get('/v1/diagnostics/slow?ms=0')).status,
+      ).toBe(200);
+    });
+
+    it('protects routes without any decorator, before rate limiting', async () => {
+      // MerchantsController has no auth decorator: protected by default.
+      const res = await me();
+      expect(res.status).toBe(401);
+      expect(res.headers['x-ratelimit-limit']).toBeUndefined();
+    });
+
+    it('records the last use once, then not again within a minute', async () => {
+      const { key, apiKeyId } = await onboardMerchant(http);
+      const lastUsed = () =>
+        prisma.apiKey
+          .findUniqueOrThrow({ where: { id: apiKeyId } })
+          .then((row) => row.lastUsedAt);
+
+      expect(await lastUsed()).toBeNull();
+      await me(bearer(key)).expect(200);
+      await expect.poll(lastUsed).toBeInstanceOf(Date);
+      const first = await lastUsed();
+
+      await me(bearer(key)).expect(200);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(await lastUsed()).toEqual(first);
     });
   });
 });
