@@ -130,3 +130,22 @@ Product or ownership questions the agent must not decide alone. Add the answer a
 - **Question:** Should merchants be able to replay the events of a period (for example "since I disabled it"), as some providers allow?
 - **Default until answered:** Missed events are not sent; merchants can read payments through the API.
 - **Status:** open
+
+## 21. Giving up on a refund the provider never answers
+
+- **Context:** Feature 006 retries a `pending` refund in the background and, after the last attempt, marks it `failed` with `provider_unavailable` and releases its amount. With a real provider, "no answer" does not prove that no money moved.
+- **Question:** Should a refund the provider never answered stay `pending` for manual reconciliation (and keep its amount reserved) instead of failing? How many attempts, over how long?
+- **Default until answered:** 8 attempts over about 2 hours by default (configuration), then `failed`.
+- **Status:** open
+
+## 22. Refund window and limits
+
+- **Question:** Is there a time limit for refunding after capture (card networks usually allow about 180 days), a minimum refund amount, or a maximum number of refunds per payment?
+- **Default until answered:** No limits besides the captured amount.
+- **Status:** open
+
+## 23. Refund fees and merchant balance
+
+- **Question:** Does a refund need enough merchant balance, and does the platform keep or return its processing fee on refunds?
+- **Default until answered:** Out of scope: the API has no balances or fees.
+- **Status:** open
