@@ -1,0 +1,43 @@
+openapi: 3.1.0
+info:
+  title: payments-api — payment summary (feature 004)
+  version: 0.4.0
+paths:
+  /v1/payment-summary:
+    get:
+      summary: Count and amount of the caller's payments by currency and status
+      description: Built from payment events; eventually consistent (a few seconds behind). Fixed size (at most 3 currencies × 5 statuses), so not paginated. Rows with a zero count are omitted.
+      security: [{ apiKey: [] }]
+      responses:
+        '200':
+          description: Summary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/SummaryRow' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+components:
+  securitySchemes:
+    apiKey: { type: http, scheme: bearer }
+  responses:
+    Problem:
+      description: RFC 9457 Problem Details (feature 000)
+      content:
+        application/problem+json:
+          schema: { type: object }
+  schemas:
+    SummaryRow:
+      type: object
+      required: [currency, status, count, amount]
+      properties:
+        currency: { type: string, enum: [BRL, USD, EUR] }
+        status: { type: string, enum: [pending, authorized, captured, failed, canceled] }
+        count: { type: integer }
+        amount: { type: integer, description: Sum of the payments' amounts in minor units }
