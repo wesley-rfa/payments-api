@@ -4,6 +4,7 @@ import { ConfirmPayment } from './application/confirm-payment.js';
 import { CreatePayment } from './application/create-payment.js';
 import { CreateRefund } from './application/create-refund.js';
 import { FinishRefund } from './application/finish-refund.js';
+import { RefundWorker } from './application/refund-worker.js';
 import { CancelPayment, CapturePayment } from './application/settle-payment.js';
 import { GetPayment } from './application/get-payment.js';
 import { ListPaymentEvents } from './application/list-payment-events.js';
@@ -32,6 +33,7 @@ import { ProviderClient } from './infrastructure/provider-client.js';
     ListPaymentEvents,
     CreateRefund,
     FinishRefund,
+    RefundWorker,
     { provide: PaymentRepository, useClass: PrismaPaymentRepository },
     { provide: PaymentProvider, useClass: ProviderClient },
     { provide: RefundRepository, useClass: PrismaRefundRepository },

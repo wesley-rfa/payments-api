@@ -32,7 +32,7 @@ Every task ends with lint, typecheck, unit and e2e tests passing and one Convent
 
 ## Phase 6: User Story 4 — declines, outages and timeouts (P1)
 
-- [ ] T012 [US4] `src/modules/payments/application/refund-worker.ts`: claim due pending refunds with a lease (`FOR UPDATE SKIP LOCKED`, conditions repeated on the updated row), call and finish them, backoff from `src/shared/retry/backoff.ts`, fail with `provider_unavailable` after `REFUND_MAX_ATTEMPTS` only when the last outcome was `unavailable` (a final timeout stays pending at the longest wait), 1 s shutdown wait, `REFUND_WORKER_ENABLED`; unit tests.
+- [X] T012 [US4] `src/modules/payments/application/refund-worker.ts`: claim due pending refunds with a lease (`FOR UPDATE SKIP LOCKED`, conditions repeated on the updated row), call and finish them, backoff from `src/shared/retry/backoff.ts`, fail with `provider_unavailable` after `REFUND_MAX_ATTEMPTS` only when the last outcome was `unavailable` (a final timeout stays pending at the longest wait), 1 s shutdown wait, `REFUND_WORKER_ENABLED`; unit tests.
 - [ ] T013 [US4] `test/refund-retries.e2e-spec.ts` in an isolated stack with the worker on and short settings: declined (`201 failed`, amount released and refundable again), timeout (`202 pending` then `succeeded` with one provider refund, SC-002), unavailable (`pending`, then `failed provider_unavailable` after the last attempt, amount released), a pending refund holds its amount against a concurrent full refund, a restart while pending finishes it.
 
 ## Phase 7: User Story 5 — list and read refunds (P2)
