@@ -30,6 +30,7 @@ export function testEnv(
     OUTBOX_RELAY_ENABLED: 'false',
     EVENT_CONSUMERS_ENABLED: 'false',
     WEBHOOK_WORKER_ENABLED: 'false',
+    REFUND_WORKER_ENABLED: 'false',
     WEBHOOK_SECRET_KEY: TEST_WEBHOOK_SECRET_KEY,
     // Pinned so a developer's .env (read by the config module) cannot change
     // what the suites expect; files that need them on say so.

@@ -263,6 +263,40 @@ describe('validateEnv', () => {
     });
   });
 
+  describe('refund settings (feature 006)', () => {
+    it('has defaults: worker on, 8 attempts over about 1 to 2 hours', () => {
+      expect(validateEnv(valid)).toMatchObject({
+        REFUND_WORKER_ENABLED: true,
+        REFUND_RETRY_POLL_MS: 1_000,
+        REFUND_RETRY_BATCH: 10,
+        REFUND_MAX_ATTEMPTS: 8,
+        REFUND_RETRY_BASE_MS: 60_000,
+        REFUND_RETRY_MAX_MS: 3_600_000,
+      });
+    });
+
+    it('needs at least 2 attempts, so a final timeout is never the request itself', () => {
+      expect(
+        problemsOf({ ...valid, REFUND_MAX_ATTEMPTS: '1' }).problems,
+      ).toEqual([{ name: 'REFUND_MAX_ATTEMPTS', reason: expect.any(String) }]);
+    });
+
+    it('rejects a retry base above the cap', () => {
+      expect(
+        problemsOf({
+          ...valid,
+          REFUND_RETRY_BASE_MS: '5000',
+          REFUND_RETRY_MAX_MS: '1000',
+        }).problems,
+      ).toEqual([
+        {
+          name: 'REFUND_RETRY_BASE_MS',
+          reason: 'must not be higher than REFUND_RETRY_MAX_MS',
+        },
+      ]);
+    });
+  });
+
   it('rejects an operator key shorter than 32 characters without echoing it', () => {
     const { problems, message } = problemsOf({
       ...valid,
@@ -331,6 +365,7 @@ describe('validateEnv', () => {
   it('exposes the full list of setting names', () => {
     expect(ENV_KEYS).toContain('DATABASE_URL');
     expect(ENV_KEYS).toContain('OUTBOX_RELAY_ENABLED');
-    expect(ENV_KEYS).toHaveLength(37);
+    expect(ENV_KEYS).toContain('REFUND_MAX_ATTEMPTS');
+    expect(ENV_KEYS).toHaveLength(43);
   });
 });

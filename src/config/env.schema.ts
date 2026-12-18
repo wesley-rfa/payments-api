@@ -150,6 +150,13 @@ export const envSchema = z
     WEBHOOK_MAX_ATTEMPTS: setting(intInRange(1, 20, 10)),
     WEBHOOK_RETRY_BASE_MS: setting(intInRange(10, 3_600_000, 60_000)),
     WEBHOOK_RETRY_MAX_MS: setting(intInRange(10, 86_400_000, 21_600_000)),
+    // Refunds (feature 006, data-model.md).
+    REFUND_WORKER_ENABLED: setting(booleanString(true)),
+    REFUND_RETRY_POLL_MS: setting(intInRange(50, 60_000, 1_000)),
+    REFUND_RETRY_BATCH: setting(intInRange(1, 100, 10)),
+    REFUND_MAX_ATTEMPTS: setting(intInRange(2, 20, 8)),
+    REFUND_RETRY_BASE_MS: setting(intInRange(10, 3_600_000, 60_000)),
+    REFUND_RETRY_MAX_MS: setting(intInRange(10, 86_400_000, 3_600_000)),
   })
   // `when` keeps this check running even if other settings are invalid, so every
   // problem is listed in one run.
@@ -196,6 +203,17 @@ export const envSchema = z
     {
       path: ['WEBHOOK_RETRY_BASE_MS'],
       message: 'must not be higher than WEBHOOK_RETRY_MAX_MS',
+      when: () => true,
+    },
+  )
+  .refine(
+    (env) =>
+      !isNumber(env.REFUND_RETRY_BASE_MS) ||
+      !isNumber(env.REFUND_RETRY_MAX_MS) ||
+      env.REFUND_RETRY_BASE_MS <= env.REFUND_RETRY_MAX_MS,
+    {
+      path: ['REFUND_RETRY_BASE_MS'],
+      message: 'must not be higher than REFUND_RETRY_MAX_MS',
       when: () => true,
     },
   )
