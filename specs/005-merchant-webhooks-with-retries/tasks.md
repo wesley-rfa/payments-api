@@ -7,7 +7,7 @@ Every task ends with lint, typecheck, unit and e2e tests passing and one Convent
 ## Phase 1: Setup
 
 - [X] T001 Add `WebhookEndpoint` and `WebhookDelivery` to `prisma/schema.prisma` and a migration with the CHECKs and indexes of data-model.md (`WebhookEndpoint.status`, `WebhookEndpoint.eventTypes` (`{*}` or 1–5 types), `WebhookDelivery.status`, `WebhookDelivery.attempts`, `WebhookDelivery.lastStatusCode`, `WebhookDelivery.leaseToken`, partial indexes); migration test in `test/migrations.e2e-spec.ts`.
-- [ ] T002 Add the `WEBHOOK_*` settings to `src/config/env.schema.ts` (`WEBHOOK_SECRET_KEY` 32 bytes base64 and required; `WEBHOOK_ALLOW_HTTP` and `WEBHOOK_ALLOWED_PRIVATE_HOSTS` refused with production; worker enabled, poll interval, concurrency, max in flight per endpoint, time limit, max attempts, retry base and max), `.env.example` (both URL settings off), `docker-compose.yml` (`extra_hosts: host.docker.internal:host-gateway`), and `testEnv()` (worker off, a test key); spec for defaults and refusals.
+- [X] T002 Add the `WEBHOOK_*` settings to `src/config/env.schema.ts` (`WEBHOOK_SECRET_KEY` 32 bytes base64 and required; `WEBHOOK_ALLOW_HTTP` and `WEBHOOK_ALLOWED_PRIVATE_HOSTS` refused with production; worker enabled, poll interval, concurrency, max in flight per endpoint, time limit, max attempts, retry base and max), `.env.example` (both URL settings off), `docker-compose.yml` (`extra_hosts: host.docker.internal:host-gateway`), and `testEnv()` (worker off, a test key); spec for defaults and refusals.
 
 ## Phase 2: Foundational
 

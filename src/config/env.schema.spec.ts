@@ -5,6 +5,7 @@ const valid = {
   REDIS_URL: 'redis://:s3cret-redis@localhost:6381',
   RABBITMQ_URL: 'amqp://app:s3cret-mq@localhost:5673',
   OPERATOR_API_KEY: 'op-s3cret-0123456789abcdefghijklmnop',
+  WEBHOOK_SECRET_KEY: Buffer.alloc(32, 7).toString('base64'),
 };
 
 function problemsOf(raw: Record<string, unknown>): ConfigValidationError {
@@ -152,9 +153,10 @@ describe('validateEnv', () => {
         'PORT',
         'RABBITMQ_URL',
         'REDIS_URL',
+        'WEBHOOK_SECRET_KEY',
       ].sort(),
     );
-    expect(message).toContain('6 problems');
+    expect(message).toContain('7 problems');
   });
 
   it('lists all required settings when the configuration is empty', () => {
@@ -164,7 +166,80 @@ describe('validateEnv', () => {
       'REDIS_URL',
       'RABBITMQ_URL',
       'OPERATOR_API_KEY',
+      'WEBHOOK_SECRET_KEY',
     ]);
+  });
+
+  describe('webhook settings (feature 005)', () => {
+    it('has safe defaults: no HTTP, no private hosts, worker on', () => {
+      const env = validateEnv(valid);
+      expect(env).toMatchObject({
+        WEBHOOK_ALLOW_HTTP: false,
+        WEBHOOK_ALLOWED_PRIVATE_HOSTS: [],
+        WEBHOOK_WORKER_ENABLED: true,
+        WEBHOOK_POLL_INTERVAL_MS: 200,
+        WEBHOOK_CONCURRENCY: 10,
+        WEBHOOK_MAX_IN_FLIGHT_PER_ENDPOINT: 2,
+        WEBHOOK_TIMEOUT_MS: 5_000,
+        WEBHOOK_MAX_ATTEMPTS: 10,
+        WEBHOOK_RETRY_BASE_MS: 60_000,
+        WEBHOOK_RETRY_MAX_MS: 21_600_000,
+      });
+    });
+
+    it('parses the private host list trimmed and lower-cased', () => {
+      expect(
+        validateEnv({
+          ...valid,
+          WEBHOOK_ALLOWED_PRIVATE_HOSTS: ' Host.Docker.Internal , 127.0.0.1,',
+        }).WEBHOOK_ALLOWED_PRIVATE_HOSTS,
+      ).toEqual(['host.docker.internal', '127.0.0.1']);
+    });
+
+    it.each([
+      ['not base64!', 'must be 32 bytes in base64 (openssl rand -base64 32)'],
+      [
+        Buffer.alloc(16).toString('base64'),
+        'must be 32 bytes in base64 (openssl rand -base64 32)',
+      ],
+    ])('rejects the secret key %s without echoing it', (key, reason) => {
+      const { problems, message } = problemsOf({
+        ...valid,
+        WEBHOOK_SECRET_KEY: key,
+      });
+      expect(problems).toEqual([{ name: 'WEBHOOK_SECRET_KEY', reason }]);
+      expect(message).not.toContain(key);
+    });
+
+    it('refuses local-only webhook settings in production', () => {
+      const { problems } = problemsOf({
+        ...valid,
+        NODE_ENV: 'production',
+        WEBHOOK_ALLOW_HTTP: 'true',
+        WEBHOOK_ALLOWED_PRIVATE_HOSTS: 'localhost',
+      });
+      expect(problems).toEqual([
+        { name: 'WEBHOOK_ALLOW_HTTP', reason: 'must be false in production' },
+        {
+          name: 'WEBHOOK_ALLOWED_PRIVATE_HOSTS',
+          reason: 'must be empty in production',
+        },
+      ]);
+    });
+
+    it('rejects a retry base above the cap', () => {
+      const { problems } = problemsOf({
+        ...valid,
+        WEBHOOK_RETRY_BASE_MS: '5000',
+        WEBHOOK_RETRY_MAX_MS: '1000',
+      });
+      expect(problems).toEqual([
+        {
+          name: 'WEBHOOK_RETRY_BASE_MS',
+          reason: 'must not be higher than WEBHOOK_RETRY_MAX_MS',
+        },
+      ]);
+    });
   });
 
   it('rejects an operator key shorter than 32 characters without echoing it', () => {
@@ -235,6 +310,6 @@ describe('validateEnv', () => {
   it('exposes the full list of setting names', () => {
     expect(ENV_KEYS).toContain('DATABASE_URL');
     expect(ENV_KEYS).toContain('OUTBOX_RELAY_ENABLED');
-    expect(ENV_KEYS).toHaveLength(26);
+    expect(ENV_KEYS).toHaveLength(37);
   });
 });

@@ -57,6 +57,30 @@ export function providerBudgetMs(
 
 const isNumber = (value: unknown): value is number => typeof value === 'number';
 
+/** 32 random bytes in base64: the key that encrypts webhook secrets (feature 005, research R1). */
+const base64Key = z
+  .string({
+    error: (issue) =>
+      issue.input === undefined ? 'is required' : 'must be text',
+  })
+  .refine(
+    (value) =>
+      /^[A-Za-z0-9+/]+={0,2}$/.test(value) &&
+      Buffer.from(value, 'base64').length === 32,
+    'must be 32 bytes in base64 (openssl rand -base64 32)',
+  );
+
+/** Comma-separated host names or IP addresses, trimmed and lower-cased; empty means none. */
+const hostList = z
+  .string()
+  .default('')
+  .transform((value) =>
+    value
+      .split(',')
+      .map((host) => host.trim().toLowerCase())
+      .filter((host) => host.length > 0),
+  );
+
 /** Empty values count as missing; required schemas report "is required" for them. */
 const setting = <T extends z.ZodType>(schema: T) =>
   z.preprocess(blankToUndefined, schema);
@@ -110,6 +134,18 @@ export const envSchema = z
     CONSUMER_PREFETCH: setting(intInRange(1, 50, 2)),
     CONSUMER_MAX_ATTEMPTS: setting(intInRange(1, 20, 5)),
     CONSUMER_RETRY_BASE_MS: setting(intInRange(10, 60_000, 1_000)),
+    // Webhooks (feature 005, research R2–R5).
+    WEBHOOK_SECRET_KEY: setting(base64Key),
+    WEBHOOK_ALLOW_HTTP: setting(booleanString(false)),
+    WEBHOOK_ALLOWED_PRIVATE_HOSTS: setting(hostList),
+    WEBHOOK_WORKER_ENABLED: setting(booleanString(true)),
+    WEBHOOK_POLL_INTERVAL_MS: setting(intInRange(20, 60_000, 200)),
+    WEBHOOK_CONCURRENCY: setting(intInRange(1, 100, 10)),
+    WEBHOOK_MAX_IN_FLIGHT_PER_ENDPOINT: setting(intInRange(1, 20, 2)),
+    WEBHOOK_TIMEOUT_MS: setting(intInRange(100, 30_000, 5_000)),
+    WEBHOOK_MAX_ATTEMPTS: setting(intInRange(1, 20, 10)),
+    WEBHOOK_RETRY_BASE_MS: setting(intInRange(10, 3_600_000, 60_000)),
+    WEBHOOK_RETRY_MAX_MS: setting(intInRange(10, 86_400_000, 21_600_000)),
   })
   // `when` keeps this check running even if other settings are invalid, so every
   // problem is listed in one run.
@@ -147,6 +183,37 @@ export const envSchema = z
       message: 'must be lower than PROVIDER_TIMEOUT_MS',
       when: () => true,
     },
+  )
+  .refine(
+    (env) =>
+      !isNumber(env.WEBHOOK_RETRY_BASE_MS) ||
+      !isNumber(env.WEBHOOK_RETRY_MAX_MS) ||
+      env.WEBHOOK_RETRY_BASE_MS <= env.WEBHOOK_RETRY_MAX_MS,
+    {
+      path: ['WEBHOOK_RETRY_BASE_MS'],
+      message: 'must not be higher than WEBHOOK_RETRY_MAX_MS',
+      when: () => true,
+    },
+  )
+  // Reaching local addresses or plain HTTP is for development and tests only (research R2).
+  .refine(
+    (env) => env.NODE_ENV !== 'production' || env.WEBHOOK_ALLOW_HTTP !== true,
+    {
+      path: ['WEBHOOK_ALLOW_HTTP'],
+      message: 'must be false in production',
+      when: () => true,
+    },
+  )
+  .refine(
+    (env) =>
+      env.NODE_ENV !== 'production' ||
+      !Array.isArray(env.WEBHOOK_ALLOWED_PRIVATE_HOSTS) ||
+      env.WEBHOOK_ALLOWED_PRIVATE_HOSTS.length === 0,
+    {
+      path: ['WEBHOOK_ALLOWED_PRIVATE_HOSTS'],
+      message: 'must be empty in production',
+      when: () => true,
+    },
   );
 
 export type Env = z.infer<typeof envSchema>;
@@ -160,6 +227,7 @@ export const SECRET_ENV_KEYS: readonly (keyof Env)[] = [
   'REDIS_URL',
   'RABBITMQ_URL',
   'OPERATOR_API_KEY',
+  'WEBHOOK_SECRET_KEY',
 ];
 
 export class ConfigValidationError extends Error {
