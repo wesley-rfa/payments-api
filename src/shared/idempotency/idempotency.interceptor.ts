@@ -38,8 +38,11 @@ import {
   type RequestWithIdempotencyKey,
 } from './idempotent.decorator.js';
 
-/** How long a duplicate waits for the request that owns its key (FR-008). */
-export const WAIT_BUDGET_MS = 10_000;
+/**
+ * How long a duplicate waits for the request that owns its key (FR-008).
+ * An object, so e2e tests can shorten it in-process.
+ */
+export const IDEMPOTENCY_WAIT = { budgetMs: 10_000 };
 const FIRST_POLL_MS = 50;
 const MAX_POLL_MS = 250;
 
@@ -101,7 +104,7 @@ export class IdempotencyInterceptor implements NestInterceptor {
 
     const scope = scopeOf(req);
     const requestFingerprint = fingerprint(req.method, req.path, req.body);
-    const deadline = this.now() + WAIT_BUDGET_MS;
+    const deadline = this.now() + IDEMPOTENCY_WAIT.budgetMs;
     let pause = FIRST_POLL_MS;
 
     for (;;) {

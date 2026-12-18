@@ -7,7 +7,7 @@ import type { Principal } from '../auth/principal.js';
 import { fingerprint } from './fingerprint.js';
 import {
   IdempotencyInterceptor,
-  WAIT_BUDGET_MS,
+  IDEMPOTENCY_WAIT,
 } from './idempotency.interceptor.js';
 import {
   type ClaimResult,
@@ -301,8 +301,8 @@ describe('IdempotencyInterceptor', () => {
     expect(pauses.slice(0, 4)).toEqual([50, 100, 200, 250]);
     expect(Math.max(...pauses)).toBe(250);
     const waited = pauses.reduce((a, b) => a + b, 0);
-    expect(waited).toBeGreaterThanOrEqual(WAIT_BUDGET_MS);
-    expect(waited).toBeLessThan(WAIT_BUDGET_MS + 250);
+    expect(waited).toBeGreaterThanOrEqual(IDEMPOTENCY_WAIT.budgetMs);
+    expect(waited).toBeLessThan(IDEMPOTENCY_WAIT.budgetMs + 250);
   });
 
   it('runs the request itself when the owner released the key meanwhile', async () => {
