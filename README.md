@@ -22,7 +22,7 @@ and every technical decision is recorded in plain language in [`docs/decisions.m
 | 002 | [Create payment with idempotency keys](specs/002-create-payment-with-idempotency/spec.md): exactly once under retries, concurrency and crashes   | ✅ done |
 | 003 | [Payment state machine and fake provider](specs/003-payment-state-machine-and-fake-provider/spec.md): confirm, capture, cancel, history, outages | ✅ done |
 | 004 | [Transactional outbox and domain events](specs/004-outbox-and-domain-events/spec.md): relay, idempotent consumers, retry and DLQ                 | ✅ done |
-| 005 | Merchant webhooks with HMAC signatures, retries and a dead-letter queue                                                                          | planned |
+| 005 | [Merchant webhooks with retries](specs/005-merchant-webhooks-with-retries/spec.md): HMAC signatures, SSRF guards, backoff, dead deliveries       | ✅ done |
 | 006 | Full and partial refunds                                                                                                                         | planned |
 | 007 | Observability (OpenTelemetry, Prometheus) and OpenAPI                                                                                            | planned |
 | 008 | Load testing (k6) and showcase                                                                                                                   | planned |
@@ -46,6 +46,7 @@ flowchart LR
     provider -->|its own memory| pg
     api -->|ioredis · rate-limit counters| redis[("Redis 8")]
     api -->|amqplib · outbox relay publishes, consumers read| mq[["RabbitMQ 4"]]
+    api -->|signed POST · HTTPS · retries| merchant(["Merchant webhook endpoints"])
     orchestrator(["Orchestrator / Docker"]) -.->|/health/live · /health/ready| api
 ```
 
@@ -132,6 +133,50 @@ status, a few seconds behind. Envelope and routing keys: [`payment-event.schema.
 A message that keeps failing ends in `payments.summary.dlq` with `x-attempt` and `x-error` headers. After fixing the
 cause, move it back to `payments.summary` in the management UI (http://localhost:15673, queue → "Move messages");
 the inbox makes the redrive safe.
+
+Merchants register webhook endpoints and receive every payment event as a signed `POST`. A second consumer turns
+each event into one delivery row per subscribed endpoint; a worker sends due rows, records each attempt, and retries
+with exponential backoff and jitter (10 attempts over about 4 to 8.5 hours) before setting the delivery aside as
+`dead`, where the merchant can see it and send it again:
+
+```mermaid
+sequenceDiagram
+    participant MQ as RabbitMQ
+    participant D as Dispatcher
+    participant DB as PostgreSQL
+    participant W as Delivery worker
+    participant M as Merchant endpoint
+    MQ->>D: payment.captured
+    D->>DB: BEGIN · inbox insert · one pending delivery per subscribed endpoint · COMMIT
+    loop every 200 ms, for free slots only
+        W->>DB: claim due deliveries (lease + token, ≤ 2 per endpoint)
+        W->>W: check URL and DNS (no private addresses)
+        W->>M: POST body, Payments-Signature: t=…,v1=HMAC
+        alt 2xx within 5 s
+            W->>DB: delivered
+        else error, timeout, other status or redirect
+            W->>DB: retry later (backoff + jitter) or dead after the last attempt
+        end
+    end
+```
+
+Endpoints must be public HTTPS URLs: loopback, private, link-local and reserved addresses are refused when
+registered and checked again on every attempt, after DNS resolution (SSRF protection). The signing secret is shown
+once and stored encrypted. To verify a webhook, recompute `HMAC-SHA-256(secret, "<t>.<raw body>")`, compare it in
+constant time with `v1`, reject a `t` older than 5 minutes, and deduplicate on `Payments-Event-Id`; the
+[contract](specs/005-merchant-webhooks-with-retries/contracts/webhook-signature.md) has a ready Node.js function.
+
+| Endpoint                                                                  | Purpose                                                                              |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `POST /v1/webhook-endpoints`                                              | register a URL (`eventTypes` defaults to `["*"]`); the secret is in this answer only |
+| `GET`, `PATCH`, `DELETE /v1/webhook-endpoints/:id`                        | read, change URL, types or `status` (`enabled` / `disabled`), delete                 |
+| `POST /v1/webhook-endpoints/:id/rotate-secret`                            | new secret, used from the next attempt on                                            |
+| `GET /v1/webhook-endpoints/:id/deliveries`                                | deliveries with status, attempts, last status code or error                          |
+| `GET /v1/webhook-deliveries/:id`, `POST /v1/webhook-deliveries/:id/retry` | read one, send a delivered or dead one again                                         |
+
+For a local receiver run `node test/support/receiver-cli.mjs 4000` and set `WEBHOOK_ALLOW_HTTP=true` and
+`WEBHOOK_ALLOWED_PRIVATE_HOSTS=host.docker.internal` in `.env` (the app refuses both in production); register
+`http://host.docker.internal:4000/hooks`.
 
 Health checks live outside the version prefix:
 
@@ -259,6 +304,7 @@ src/
 │   ├── merchants/     domain/ application/ infrastructure/ http/: merchants and API keys
 │   ├── payments/      domain/ application/ infrastructure/ http/: payments, state machine, history, domain events
 │   ├── payment-summary/ read model fed only by payment events (first consumer)
+│   ├── webhooks/      domain/ application/ infrastructure/ http/: endpoints, dispatcher, delivery worker, retention
 │   └── fake-provider/ simulated payment provider with its own memory and pool (no real money)
 ├── infrastructure/    prisma/, redis/, rabbitmq/ clients; messaging/ (publisher, consumer base, topology); outbox/ (relay, purge)
 ├── shared/            auth (global guard), rate-limit, idempotency, pagination, errors, validation, i18n, logging, http, context, events
