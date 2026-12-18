@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ManageWebhookEndpoints } from './application/manage-endpoints.js';
 import { WebhookEndpointRepository } from './domain/ports.js';
+import { WebhookEndpointsController } from './http/webhook-endpoints.controller.js';
 import { PrismaWebhookEndpointRepository } from './infrastructure/prisma-webhook-endpoint.repository.js';
 import { SecretBox } from './infrastructure/secret-box.js';
 
@@ -9,6 +10,7 @@ import { SecretBox } from './infrastructure/secret-box.js';
  * Learns about payments only from events (constitution II).
  */
 @Module({
+  controllers: [WebhookEndpointsController],
   providers: [
     SecretBox,
     ManageWebhookEndpoints,
