@@ -348,3 +348,80 @@ describe('Refund retries never refund twice (e2e, User Story 3)', () => {
     expect(await providerRefunds(id)).toBe(1);
   });
 });
+
+describe('Listing and reading refunds (e2e, User Story 5)', () => {
+  let app: NestExpressApplication;
+  let http: ReturnType<NestExpressApplication['getHttpServer']>;
+  let key: string;
+
+  beforeAll(async () => {
+    app = await createTestApp({ FAKE_PROVIDER_LATENCY_MS: '10' });
+    http = app.getHttpServer();
+    key = (await onboardMerchant(http)).key;
+  });
+  afterAll(() => app.close());
+
+  const get = (path: string, apiKey = key) =>
+    request(http).get(path).set('authorization', bearer(apiKey));
+
+  it('lists a payment’s refunds newest first, page by page', async () => {
+    const id = await capturedPaymentId(http, key);
+    const ids: string[] = [];
+    for (const amount of [100, 200, 300]) {
+      ids.push((await postRefund(http, key, id, { amount })).body.id);
+    }
+    const first = await get(`/v1/payments/${id}/refunds?limit=2`);
+    expect(first.status).toBe(200);
+    expect(first.body.data.map((r: { id: string }) => r.id)).toEqual([
+      ids[2],
+      ids[1],
+    ]);
+    expect(first.body.data[0]).toMatchObject({
+      paymentId: id,
+      amount: 300,
+      status: 'succeeded',
+    });
+    expect(first.body.data[0]).not.toHaveProperty('providerReference');
+    expect(first.body.nextCursor).toEqual(expect.any(String));
+    const second = await get(
+      `/v1/payments/${id}/refunds?limit=2&cursor=${first.body.nextCursor}`,
+    );
+    expect(second.body).toEqual({
+      data: [expect.objectContaining({ id: ids[0] })],
+      nextCursor: null,
+    });
+  });
+
+  it('lists nothing for a payment without refunds', async () => {
+    const id = await capturedPaymentId(http, key);
+    expect((await get(`/v1/payments/${id}/refunds`)).body).toEqual({
+      data: [],
+      nextCursor: null,
+    });
+  });
+
+  it('reads one refund', async () => {
+    const id = await capturedPaymentId(http, key);
+    const created = await postRefund(http, key, id, { amount: 100 });
+    const res = await get(`/v1/refunds/${created.body.id}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual(created.body);
+  });
+
+  it('answers 404 for unknown ids and for another merchant’s payment and refund (SC-006)', async () => {
+    const id = await capturedPaymentId(http, key);
+    const refundId = (await postRefund(http, key, id, { amount: 100 })).body.id;
+    const other = (await onboardMerchant(http)).key;
+    for (const [path, apiKey] of [
+      [`/v1/payments/${id}/refunds`, other],
+      [`/v1/refunds/${refundId}`, other],
+      [`/v1/payments/${randomUUID()}/refunds`, key],
+      [`/v1/refunds/${randomUUID()}`, key],
+    ]) {
+      const res = await get(path, apiKey);
+      expect(res.status).toBe(404);
+      expect(res.body.code).toBe('RESOURCE_NOT_FOUND');
+    }
+    expect((await get('/v1/refunds/not-a-uuid')).status).toBe(400);
+  });
+});

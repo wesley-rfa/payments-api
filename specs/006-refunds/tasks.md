@@ -37,7 +37,7 @@ Every task ends with lint, typecheck, unit and e2e tests passing and one Convent
 
 ## Phase 7: User Story 5 — list and read refunds (P2)
 
-- [ ] T014 [US5] `GET /v1/payments/:id/refunds` (newest first, cursor pagination) and `GET /v1/refunds/:id` with use case `list-refunds.ts`; e2e for listing, paging, reading, and `404` for another merchant's payment and refund and for unknown ids (SC-006).
+- [X] T014 [US5] `GET /v1/payments/:id/refunds` (newest first, cursor pagination) and `GET /v1/refunds/:id` with use case `list-refunds.ts`; e2e for listing, paging, reading, and `404` for another merchant's payment and refund and for unknown ids (SC-006).
 
 ## Phase 8: User Story 6 — events, summary and webhooks (P2)
 
