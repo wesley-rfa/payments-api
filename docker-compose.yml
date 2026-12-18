@@ -67,6 +67,8 @@ services:
     build:
       context: .
       target: runtime
+    # Longer than SHUTDOWN_TIMEOUT_MS, so Docker does not kill a draining API.
+    stop_grace_period: 25s
     env_file:
       - path: .env
         required: false

@@ -280,3 +280,86 @@ describe('ListPaymentEvents', () => {
     });
   });
 });
+
+describe('reconciling with the provider (decision 045)', () => {
+  async function authorized() {
+    const ctx = await setup();
+    ctx.provider.authorize.mockResolvedValue(AUTHORIZED);
+    await new ConfirmPayment(ctx.payments, ctx.provider).execute(
+      'm1',
+      ctx.payment.id,
+      'pm_test_success',
+    );
+    return ctx;
+  }
+
+  it('a cancel refused because the provider already captured makes the payment captured and answers 409', async () => {
+    const { payments, provider, payment } = await authorized();
+    provider.void.mockRejectedValueOnce(
+      new ProviderRejectedError('authorization already captured', 'captured'),
+    );
+    const error = await errorOf(
+      new CancelPayment(payments, provider).execute('m1', payment.id),
+    );
+    expect(error).toMatchObject({
+      code: 'PAYMENT_INVALID_TRANSITION',
+      params: { currentStatus: 'captured', action: 'cancel' },
+    });
+    expect((await payments.findById('m1', payment.id))!.status).toBe(
+      'captured',
+    );
+    expect(payments.events.map((e) => e.type)).toEqual([
+      'created',
+      'authorized',
+      'captured',
+    ]);
+  });
+
+  it('a capture refused because the provider already voided makes the payment canceled', async () => {
+    const { payments, provider, payment } = await authorized();
+    provider.capture.mockRejectedValueOnce(
+      new ProviderRejectedError('authorization already voided', 'voided'),
+    );
+    const error = await errorOf(
+      new CapturePayment(payments, provider).execute('m1', payment.id),
+    );
+    expect(error).toMatchObject({
+      params: { currentStatus: 'canceled', action: 'capture' },
+    });
+    expect((await payments.findById('m1', payment.id))!.status).toBe(
+      'canceled',
+    );
+  });
+
+  it('a confirm refused because the provider already voided makes the payment canceled', async () => {
+    const { payments, provider, payment } = await setup();
+    provider.authorize.mockRejectedValueOnce(
+      new ProviderRejectedError('payment already voided', 'voided'),
+    );
+    const error = await errorOf(
+      new ConfirmPayment(payments, provider).execute(
+        'm1',
+        payment.id,
+        'pm_test_success',
+      ),
+    );
+    expect(error).toMatchObject({
+      params: { currentStatus: 'canceled', action: 'confirm' },
+    });
+    expect((await payments.findById('m1', payment.id))!.status).toBe(
+      'canceled',
+    );
+  });
+
+  it('keeps a refusal that cannot be reconciled as an unexpected error', async () => {
+    const { payments, provider, payment } = await setup();
+    provider.void.mockRejectedValueOnce(
+      new ProviderRejectedError('authorization already captured', 'captured'),
+    );
+    // pending cannot become captured: the systems really drifted.
+    await expect(
+      new CancelPayment(payments, provider).execute('m1', payment.id),
+    ).rejects.toBeInstanceOf(ProviderRejectedError);
+    expect((await payments.findById('m1', payment.id))!.status).toBe('pending');
+  });
+});

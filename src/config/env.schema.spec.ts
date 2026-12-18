@@ -23,7 +23,7 @@ describe('validateEnv', () => {
       NODE_ENV: 'development',
       PORT: 3100,
       BODY_LIMIT_KB: 100,
-      SHUTDOWN_TIMEOUT_MS: 10_000,
+      SHUTDOWN_TIMEOUT_MS: 20_000,
       READINESS_DRAIN_MS: 1_000,
       LOG_LEVEL: 'info',
       LOG_PRETTY: false,
@@ -175,8 +175,8 @@ describe('validateEnv', () => {
   it('requires the readiness drain to be shorter than the shutdown timeout', () => {
     const { problems } = problemsOf({
       ...valid,
-      READINESS_DRAIN_MS: '5000',
-      SHUTDOWN_TIMEOUT_MS: '5000',
+      READINESS_DRAIN_MS: '20000',
+      SHUTDOWN_TIMEOUT_MS: '20000',
     });
     expect(problems).toEqual([
       {
@@ -190,8 +190,8 @@ describe('validateEnv', () => {
     const { problems } = problemsOf({
       ...valid,
       DATABASE_URL: undefined,
-      READINESS_DRAIN_MS: '20000',
-      SHUTDOWN_TIMEOUT_MS: '10000',
+      READINESS_DRAIN_MS: '25000',
+      SHUTDOWN_TIMEOUT_MS: '20000',
     });
     expect(problems.map((p) => p.name).sort()).toEqual([
       'DATABASE_URL',

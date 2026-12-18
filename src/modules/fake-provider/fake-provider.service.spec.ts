@@ -13,6 +13,12 @@ import {
 
 class MemoryStore extends FakeProviderStore {
   rows: OperationRecord[] = [];
+  exclusive<T>(
+    _ref: string,
+    work: (store: FakeProviderStore) => Promise<T>,
+  ): Promise<T> {
+    return work(this);
+  }
   findByKey(key: string) {
     return Promise.resolve(
       this.rows.find((r) => r.idempotencyKey === key) ?? null,
@@ -193,5 +199,27 @@ describe('FakeProviderService', () => {
     expect(delays.at(-1)).toBe(2500);
     await provider.capture(request('capture'));
     expect(delays.at(-1)).toBe(50);
+  });
+});
+
+describe('FakeProviderService settled markers', () => {
+  it('marks refusals that mean the payment is already finished', async () => {
+    const { provider } = setup();
+    await provider.authorize(request('authorize'), 'pm_test_success');
+    await provider.capture(request('capture'));
+    await expect(provider.void(request('void'))).rejects.toMatchObject({
+      settled: 'captured',
+    });
+
+    const other = 'pay-2';
+    await provider.void(request('void', other));
+    await expect(
+      provider.authorize(request('authorize', other), 'pm_test_success'),
+    ).rejects.toMatchObject({ settled: 'voided' });
+    await expect(
+      provider.capture(request('capture', other)),
+    ).rejects.toMatchObject({
+      settled: 'voided',
+    });
   });
 });

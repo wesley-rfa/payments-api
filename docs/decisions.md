@@ -358,9 +358,9 @@ One entry per relevant decision: context, decision, alternatives, consequence. N
 
 ## 039 — Waits that run out answer 503, never 500
 
-- **Decision:** Four "the database is busy" errors become `503 SERVICE_UNAVAILABLE` with `Retry-After: 1`: Postgres `lock_timeout` (55P03) and `statement_timeout` (57014), Prisma's transaction timeouts (P2024, P2028), and node-postgres' "timeout exceeded when trying to connect" when no pooled connection frees up within 2 seconds. The check lives in `isBusyError`, shared by merchants and payments.
+- **Decision:** Four "the database is busy" errors become `503 SERVICE_UNAVAILABLE` with `Retry-After: 1`: Postgres `lock_timeout` (55P03) and `statement_timeout` (57014), Prisma's transaction timeouts (P2024, P2028), and node-postgres' "timeout exceeded when trying to connect" when no pooled connection frees up within 2 seconds. The check lives in `isBusyError`. The error filter applies it to every request, so the same `503` comes from authentication, the idempotency layer and plain reads, not only from transitions; the idempotency layer also releases the key, because a busy database rolled the work back.
 - **Why:** A `500` says "our bug"; this is load, and the client should simply try again a moment later.
-- **Consequence:** Tested with a pool of 4 and 16 simultaneous transitions: every answer is `200`, `409` or `503`.
+- **Consequence:** Tested with a pool of 4 and 16 simultaneous transitions (every answer is `200`, `409` or `503`), and with a pool of 2 held by transitions (an authenticated read and a keyed confirm both get `503`, and the same key works once the pool frees up).
 
 ## 040 — History is written in the same transaction as the change
 
@@ -383,7 +383,8 @@ One entry per relevant decision: context, decision, alternatives, consequence. N
   - The merchant sends a test token instead of card data: `pm_test_success`, `pm_test_declined`, `pm_test_insufficient_funds`, `pm_test_provider_unavailable`, `pm_test_flaky` (fails once, then works) and `pm_test_timeout` (records the authorization at once but answers too late).
   - The payment stores the payment method the provider recorded. After a timeout, a retry with another token gets the first attempt's result, as a real provider would.
   - Cancel always calls `void`, even for a `pending` payment: an authorization whose answer timed out may exist at the provider, and the void releases it (or does nothing).
-  - It refuses impossible requests (capture after void, authorize after void). These cannot happen through the API thanks to the row lock; if they ever do, the two systems drifted, so it is a `500` and an error log.
+  - It refuses impossible requests (capture after void, void after capture, authorize after void). The checks and the insert run under a per-payment advisory lock in its own transaction, so even a call the client already abandoned cannot slip in between. What happens when such a refusal reaches the API is decision 045.
+  - It looks operations up by payment through an index, because those lookups run while the payment row lock is held.
 - **Consequence:** Every scenario of a real integration can be tested without network access or credentials. Replacing it with a real provider means writing one adapter for the `PaymentProvider` port.
 
 ## 043 — Retry only "unavailable" answers, never timeouts, inside the request
@@ -398,3 +399,16 @@ One entry per relevant decision: context, decision, alternatives, consequence. N
 
 - **Decision:** `AppException` takes an optional `retryAfterSeconds`, and the error filter sends it as the `Retry-After` header. Used for `PROVIDER_UNAVAILABLE` and for every busy `SERVICE_UNAVAILABLE`.
 - **Consequence:** Clients and SDKs know when to try again without parsing the message.
+
+## 045 — After a timeout, the payment follows the provider
+
+- **Context:** A capture times out (`503`), but the provider did capture. The payment is still `authorized` here. If the merchant now cancels, the provider refuses the void ("already captured"). Without special handling that is a `500` on every try, and the payment shows the wrong status forever. The same happens the other way (a void that timed out, then a capture or a confirm).
+- **Decision:** The fake provider marks these refusals with what it already did (`captured` or `voided`). When the API gets one, it moves the payment to that state in the same transaction (with a history entry, as any change) and answers `409 PAYMENT_INVALID_TRANSITION` with the new status. A refusal that the state machine cannot follow (for example "already captured" for a `pending` payment) stays a `500` with an error log: then the systems really drifted.
+- **Alternatives:** Answering `409` without changing the payment leaves it wrong. Storing an "in doubt" marker and allowing only the same action until it is resolved is stricter, but needs one more table and a way out of the doubt. A background reconciliation job is what a real integration also needs; it can come later.
+- **Consequence:** The merchant sees the truth on the first request after the timeout, and no request can be stuck on `500`.
+
+## 046 — The shutdown watchdog outlasts a payment transition
+
+- **Decision:** `SHUTDOWN_TIMEOUT_MS` now defaults to 20 s, above the 15 s transaction limit, and Docker gets `stop_grace_period: 25s`. Lower values are still accepted (the shutdown test uses 1 s), so this is a default, not a startup check.
+- **Why:** Forcing exit in the middle of a transition, after the provider acted, would leave the payment behind the provider. Provider idempotency makes that recoverable, but there is no reason to cause it.
+- **Consequence:** A rolling deploy can take up to 20 s per instance in the worst case.

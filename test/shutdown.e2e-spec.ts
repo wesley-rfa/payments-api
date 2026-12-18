@@ -9,7 +9,7 @@ describe('Graceful shutdown (e2e)', () => {
   it('finishes in-flight requests, refuses new ones, ignores a second signal and exits 0', async () => {
     const { app, base } = await startApp({
       READINESS_DRAIN_MS: '500',
-      SHUTDOWN_TIMEOUT_MS: '10000',
+      SHUTDOWN_TIMEOUT_MS: '20000',
     });
 
     const inFlight = Array.from({ length: 20 }, () =>

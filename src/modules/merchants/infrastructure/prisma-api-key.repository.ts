@@ -67,7 +67,9 @@ export class PrismaApiKeyRepository extends ApiKeyRepository {
           await tx.$queryRaw`SELECT set_config('lock_timeout', ${`${lockTimeoutMs}ms`}, true)`;
           // Row lock on the parent: key changes of one merchant run one at a
           // time, so "at least one active key" is checked and kept atomically.
-          await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantId}::uuid FOR UPDATE`;
+          // NO KEY UPDATE: still exclusive between key changes, but it does
+          // not block the FOR KEY SHARE that payment history inserts take.
+          await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantId}::uuid FOR NO KEY UPDATE`;
           return work(scopedKeys(tx, merchantId));
         },
         { maxWait, timeout },

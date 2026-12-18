@@ -150,6 +150,26 @@ describe('ProblemDetailsFilter', () => {
     );
   });
 
+  it.each([
+    [
+      'a pool checkout timeout',
+      new Error('timeout exceeded when trying to connect'),
+    ],
+    [
+      'a transaction timeout',
+      Object.assign(new Error('tx'), { code: 'P2028' }),
+    ],
+  ])(
+    'answers 503 with Retry-After for %s, wherever it happened',
+    (_label, error) => {
+      const busy = setup();
+      busy.filter.catch(error, busy.host);
+      expect(busy.res.status).toHaveBeenCalledWith(503);
+      expect(busy.res.setHeader).toHaveBeenCalledWith('Retry-After', '1');
+      expect(busy.body().code).toBe('SERVICE_UNAVAILABLE');
+    },
+  );
+
   it('keeps the cause on an AppException', () => {
     const cause = new Error('lock timeout');
     expect(

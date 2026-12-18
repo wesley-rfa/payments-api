@@ -16,6 +16,16 @@ export type NewOperation = Omit<OperationRecord, 'id'>;
 
 /** The fake provider's memory (table fake_provider_operations). */
 export abstract class FakeProviderStore {
+  /**
+   * Runs `work` alone for this payment: the checks across operations ("was
+   * it voided?") and the insert happen as one step, even for a call the
+   * client already abandoned.
+   */
+  abstract exclusive<T>(
+    paymentReference: string,
+    work: (store: FakeProviderStore) => Promise<T>,
+  ): Promise<T>;
+
   abstract findByKey(idempotencyKey: string): Promise<OperationRecord | null>;
   abstract findForPayment(
     paymentReference: string,

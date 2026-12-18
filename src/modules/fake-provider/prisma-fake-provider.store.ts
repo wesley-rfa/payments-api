@@ -2,8 +2,9 @@ import { Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { AppConfigService } from '../../config/app-config.service.js';
 import {
-  PrismaClient,
   type FakeProviderOperation,
+  type Prisma,
+  PrismaClient,
 } from '../../generated/prisma/client.js';
 import {
   FakeProviderStore,
@@ -24,35 +25,22 @@ const toRecord = (row: FakeProviderOperation): OperationRecord => ({
   declineCode: row.declineCode,
 });
 
-/**
- * The provider's memory on its own connection pool (research R2): it writes
- * while a payment transition holds one of the payments pool's connections, so
- * sharing that pool would deadlock it under load. A real provider is a
- * separate system and never shares our pool either.
- */
-@Injectable()
-export class PrismaFakeProviderStore
-  extends FakeProviderStore
-  implements OnApplicationShutdown
-{
-  private readonly prisma: PrismaClient;
-
-  constructor(config: AppConfigService) {
+/** Queries on the pool or inside one transaction. */
+class Queries extends FakeProviderStore {
+  constructor(protected readonly db: PrismaClient | Prisma.TransactionClient) {
     super();
-    this.prisma = new PrismaClient({
-      adapter: new PrismaPg({
-        connectionString: config.get('DATABASE_URL'),
-        max: 5,
-        connectionTimeoutMillis: 2_000,
-        query_timeout: 10_000,
-        statement_timeout: 10_000,
-        keepAlive: true,
-      }),
-    });
+  }
+
+  exclusive<T>(
+    _paymentReference: string,
+    work: (store: FakeProviderStore) => Promise<T>,
+  ): Promise<T> {
+    // Already inside the payment's transaction.
+    return work(this);
   }
 
   async findByKey(idempotencyKey: string): Promise<OperationRecord | null> {
-    const row = await this.prisma.fakeProviderOperation.findUnique({
+    const row = await this.db.fakeProviderOperation.findUnique({
       where: { idempotencyKey },
     });
     return row ? toRecord(row) : null;
@@ -62,7 +50,7 @@ export class PrismaFakeProviderStore
     paymentReference: string,
     operation: Operation,
   ): Promise<OperationRecord | null> {
-    const row = await this.prisma.fakeProviderOperation.findFirst({
+    const row = await this.db.fakeProviderOperation.findFirst({
       where: { paymentReference, operation },
       orderBy: { id: 'asc' },
     });
@@ -73,7 +61,7 @@ export class PrismaFakeProviderStore
     operation: NewOperation,
   ): Promise<{ record: OperationRecord; inserted: boolean }> {
     // One statement decides which concurrent call records the key.
-    const inserted = await this.prisma.$executeRaw`
+    const inserted = await this.db.$executeRaw`
       INSERT INTO fake_provider_operations
         (id, idempotency_key, operation, payment_reference, amount, currency,
          payment_method, outcome, decline_code)
@@ -81,13 +69,58 @@ export class PrismaFakeProviderStore
               ${operation.paymentReference}::uuid, ${operation.amount}, ${operation.currency},
               ${operation.paymentMethod}, ${operation.outcome}, ${operation.declineCode})
       ON CONFLICT (idempotency_key) DO NOTHING`;
-    const row = await this.prisma.fakeProviderOperation.findUniqueOrThrow({
+    const row = await this.db.fakeProviderOperation.findUniqueOrThrow({
       where: { idempotencyKey: operation.idempotencyKey },
     });
     return { record: toRecord(row), inserted: inserted === 1 };
   }
+}
+
+/**
+ * The provider's memory on its own connection pool (research R2): it writes
+ * while a payment transition holds one of the payments pool's connections, so
+ * sharing that pool would deadlock it under load. A real provider is a
+ * separate system and never shares our pool either.
+ */
+@Injectable()
+export class PrismaFakeProviderStore
+  extends Queries
+  implements OnApplicationShutdown
+{
+  constructor(config: AppConfigService) {
+    super(
+      new PrismaClient({
+        adapter: new PrismaPg({
+          connectionString: config.get('DATABASE_URL'),
+          max: 5,
+          connectionTimeoutMillis: 2_000,
+          query_timeout: 10_000,
+          statement_timeout: 10_000,
+          keepAlive: true,
+        }),
+      }),
+    );
+  }
+
+  private get client(): PrismaClient {
+    return this.db as PrismaClient;
+  }
+
+  override exclusive<T>(
+    paymentReference: string,
+    work: (store: FakeProviderStore) => Promise<T>,
+  ): Promise<T> {
+    return this.client.$transaction(
+      async (tx) => {
+        // Transaction-scoped lock per payment, released on commit.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${paymentReference}, 0))`;
+        return work(new Queries(tx));
+      },
+      { maxWait: 2_000, timeout: 10_000 },
+    );
+  }
 
   async onApplicationShutdown(): Promise<void> {
-    await this.prisma.$disconnect();
+    await this.client.$disconnect();
   }
 }

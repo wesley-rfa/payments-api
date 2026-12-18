@@ -133,6 +133,7 @@ model FakeProviderOperation {
   declineCode      String?  @map("decline_code") @db.VarChar(40)
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
+  @@index([paymentReference, operation], map: "fake_provider_operations_payment_reference_operation_idx")
   @@map("fake_provider_operations")
 }
 

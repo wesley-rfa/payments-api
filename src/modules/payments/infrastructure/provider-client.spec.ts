@@ -141,9 +141,26 @@ describe('ProviderClient', () => {
     expect(fake.capture).toHaveBeenCalledTimes(1);
   });
 
-  it('rethrows unexpected errors', async () => {
+  it('treats any other failure as an unknown outcome, without retrying', async () => {
     const { fake, client } = setup();
     fake.void.mockRejectedValue(new Error('db down'));
-    await expect(client.void(PAYMENT)).rejects.toThrow('db down');
+    const error = await client.void(PAYMENT).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ProviderUnavailableError);
+    expect(error).toMatchObject({ reason: 'timeout' });
+    expect(fake.void).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes the settled marker of a refusal through', async () => {
+    const { fake, client } = setup();
+    fake.void.mockRejectedValue(
+      new FakeProviderRejectedError(
+        'authorization already captured',
+        'captured',
+      ),
+    );
+    await expect(client.void(PAYMENT)).rejects.toMatchObject({
+      reason: 'authorization already captured',
+      settledAs: 'captured',
+    });
   });
 });

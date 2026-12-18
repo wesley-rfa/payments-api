@@ -9,6 +9,7 @@ import {
 import { I18nService } from '@nestjs/i18n';
 import type { Request, Response } from 'express';
 import { AppConfigService } from '../../config/app-config.service.js';
+import { isBusyError } from '../../infrastructure/prisma/prisma-errors.js';
 import { catalogLocale, DEFAULT_LOCALE } from '../i18n/app-i18n.module.js';
 import {
   REQUEST_ID_HEADER,
@@ -100,7 +101,18 @@ export class ProblemDetailsFilter implements ExceptionFilter {
     private readonly config: AppConfigService,
   ) {}
 
-  catch(exception: unknown, host: ArgumentsHost): void {
+  catch(caught: unknown, host: ArgumentsHost): void {
+    // The database gave up waiting (pool, lock, statement or transaction):
+    // that is load, not a bug, wherever it happened (auth, idempotency,
+    // reads). Answer 503 with Retry-After instead of 500 (decision 039).
+    const exception =
+      !(caught instanceof AppException) && isBusyError(caught)
+        ? new AppException(
+            'SERVICE_UNAVAILABLE',
+            {},
+            { cause: caught, retryAfterSeconds: 1 },
+          )
+        : caught;
     const http = host.switchToHttp();
     const req = http.getRequest<Request & RequestWithId>();
     const res = http.getResponse<Response>();

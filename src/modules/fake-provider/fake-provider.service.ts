@@ -75,9 +75,6 @@ export class FakeProviderService {
     const recorded = await this.begin('authorize', request.idempotencyKey);
     if (recorded.record) return this.authorizeAnswer(recorded.record);
 
-    if (await this.store.findForPayment(request.paymentReference, 'void')) {
-      throw new FakeProviderRejectedError('payment already voided');
-    }
     if (!isTestPaymentMethod(paymentMethod)) {
       throw new FakeProviderRejectedError('unknown payment method');
     }
@@ -88,19 +85,31 @@ export class FakeProviderService {
       const calls = (this.attempts.get(request.idempotencyKey) ?? 0) + 1;
       this.attempts.set(request.idempotencyKey, calls);
       if (calls === 1) throw new FakeProviderUnavailableError();
+      this.attempts.delete(request.idempotencyKey);
     }
 
     const declineCode = behavior.kind === 'decline' ? behavior.code : null;
-    const { record, inserted } = await this.store.record({
-      idempotencyKey: request.idempotencyKey,
-      operation: 'authorize',
-      paymentReference: request.paymentReference,
-      amount: request.amount,
-      currency: request.currency,
-      paymentMethod,
-      outcome: declineCode ? 'declined' : 'succeeded',
-      declineCode,
-    });
+    const { record, inserted } = await this.store.exclusive(
+      request.paymentReference,
+      async (store) => {
+        if (await store.findForPayment(request.paymentReference, 'void')) {
+          throw new FakeProviderRejectedError(
+            'payment already voided',
+            'voided',
+          );
+        }
+        return store.record({
+          idempotencyKey: request.idempotencyKey,
+          operation: 'authorize',
+          paymentReference: request.paymentReference,
+          amount: request.amount,
+          currency: request.currency,
+          paymentMethod,
+          outcome: declineCode ? 'declined' : 'succeeded',
+          declineCode,
+        });
+      },
+    );
     // pm_test_timeout: the authorization is recorded, but the first answer is
     // late, so the client times out and learns the outcome on its next call.
     if (inserted && (behavior.kind === 'timeout' || recorded.lateAnswer)) {
@@ -113,26 +122,34 @@ export class FakeProviderService {
     const recorded = await this.begin('capture', request.idempotencyKey);
     if (recorded.record) return { reference: recorded.record.id };
 
-    const authorization = await this.store.findForPayment(
+    const { record, inserted } = await this.store.exclusive(
       request.paymentReference,
-      'authorize',
+      async (store) => {
+        if (await store.findForPayment(request.paymentReference, 'void')) {
+          throw new FakeProviderRejectedError(
+            'authorization already voided',
+            'voided',
+          );
+        }
+        const authorization = await store.findForPayment(
+          request.paymentReference,
+          'authorize',
+        );
+        if (authorization?.outcome !== 'succeeded') {
+          throw new FakeProviderRejectedError('no successful authorization');
+        }
+        return store.record({
+          idempotencyKey: request.idempotencyKey,
+          operation: 'capture',
+          paymentReference: request.paymentReference,
+          amount: request.amount,
+          currency: request.currency,
+          paymentMethod: null,
+          outcome: 'succeeded',
+          declineCode: null,
+        });
+      },
     );
-    if (authorization?.outcome !== 'succeeded') {
-      throw new FakeProviderRejectedError('no successful authorization');
-    }
-    if (await this.store.findForPayment(request.paymentReference, 'void')) {
-      throw new FakeProviderRejectedError('authorization already voided');
-    }
-    const { record, inserted } = await this.store.record({
-      idempotencyKey: request.idempotencyKey,
-      operation: 'capture',
-      paymentReference: request.paymentReference,
-      amount: request.amount,
-      currency: request.currency,
-      paymentMethod: null,
-      outcome: 'succeeded',
-      declineCode: null,
-    });
     if (inserted && recorded.lateAnswer) await this.lateAnswer();
     return { reference: record.id };
   }
@@ -141,19 +158,27 @@ export class FakeProviderService {
     const recorded = await this.begin('void', request.idempotencyKey);
     if (recorded.record) return this.voidAnswer(recorded.record);
 
-    if (await this.store.findForPayment(request.paymentReference, 'capture')) {
-      throw new FakeProviderRejectedError('authorization already captured');
-    }
-    const { record, inserted } = await this.store.record({
-      idempotencyKey: request.idempotencyKey,
-      operation: 'void',
-      paymentReference: request.paymentReference,
-      amount: request.amount,
-      currency: request.currency,
-      paymentMethod: null,
-      outcome: 'succeeded',
-      declineCode: null,
-    });
+    const { record, inserted } = await this.store.exclusive(
+      request.paymentReference,
+      async (store) => {
+        if (await store.findForPayment(request.paymentReference, 'capture')) {
+          throw new FakeProviderRejectedError(
+            'authorization already captured',
+            'captured',
+          );
+        }
+        return store.record({
+          idempotencyKey: request.idempotencyKey,
+          operation: 'void',
+          paymentReference: request.paymentReference,
+          amount: request.amount,
+          currency: request.currency,
+          paymentMethod: null,
+          outcome: 'succeeded',
+          declineCode: null,
+        });
+      },
+    );
     if (inserted && recorded.lateAnswer) await this.lateAnswer();
     return this.voidAnswer(record);
   }

@@ -115,12 +115,13 @@ export class ProviderClient extends PaymentProvider {
         return result;
       } catch (error) {
         if (error instanceof FakeProviderRejectedError) {
-          this.logger.error({
+          this.logger.warn({
             msg: 'Provider rejected',
             ...log,
             reason: error.reason,
+            settled: error.settled,
           });
-          throw new ProviderRejectedError(error.reason);
+          throw new ProviderRejectedError(error.reason, error.settled);
         }
         if (error instanceof TimeLimitExceeded) {
           this.logger.warn({
@@ -131,7 +132,17 @@ export class ProviderClient extends PaymentProvider {
           });
           throw new ProviderUnavailableError('timeout');
         }
-        if (!(error instanceof FakeProviderUnavailableError)) throw error;
+        if (!(error instanceof FakeProviderUnavailableError)) {
+          // Any other failure: the outcome is unknown, like a timeout. Do not
+          // retry; the next request asks again with the same key.
+          this.logger.error({
+            msg: 'Provider call failed',
+            ...log,
+            attempt,
+            err: error,
+          });
+          throw new ProviderUnavailableError('timeout');
+        }
         if (attempt > maxRetries) {
           this.logger.warn({
             msg: 'Provider unavailable',

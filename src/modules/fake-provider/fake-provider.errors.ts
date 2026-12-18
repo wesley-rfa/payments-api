@@ -6,9 +6,16 @@ export class FakeProviderUnavailableError extends Error {
   }
 }
 
-/** The simulated provider refuses the operation; it recorded nothing. */
+/**
+ * The simulated provider refuses the operation; it recorded nothing.
+ * `settled` says the payment was already finished at the provider, for
+ * example captured by a call whose answer the client never received.
+ */
 export class FakeProviderRejectedError extends Error {
-  constructor(readonly reason: string) {
+  constructor(
+    readonly reason: string,
+    readonly settled?: 'captured' | 'voided',
+  ) {
     super(`Fake provider rejected the operation: ${reason}`);
     this.name = 'FakeProviderRejectedError';
   }

@@ -134,6 +134,34 @@ describe('Payment provider outages (e2e, User Story 2)', () => {
     },
   );
 
+  it.each([
+    ['capture', 'cancel', 'captured'],
+    ['cancel', 'capture', 'canceled'],
+  ] as const)(
+    'a %s that timed out, then a %s: the payment follows the provider and answers 409',
+    async (first, second, finalStatus) => {
+      const id = await newPayment();
+      expect((await confirmWith(http, key, id, 'pm_test_success')).status).toBe(
+        200,
+      );
+      fake.failNextCalls(
+        first === 'capture' ? 'capture' : 'void',
+        1,
+        'timeout',
+      );
+      expectOutage(await paymentAction(http, key, id, first));
+
+      const other = await paymentAction(http, key, id, second);
+      expect(other.status).toBe(409);
+      expect(other.body.code).toBe('PAYMENT_INVALID_TRANSITION');
+      expect(await statusOf(id)).toBe(finalStatus);
+      expect((await historyOf(id)).map((e) => e.type)).toContain(finalStatus);
+      // Asking again is a plain 409 now, never a 500.
+      expect((await paymentAction(http, key, id, second)).status).toBe(409);
+      await lateAnswer();
+    },
+  );
+
   it('a confirm that got 503 can be retried with the same idempotency key', async () => {
     const id = await newPayment();
     const idempotencyKey = randomUUID();

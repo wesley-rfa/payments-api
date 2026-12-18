@@ -74,7 +74,9 @@ export const envSchema = z
     REDIS_URL: setting(urlWithProtocol(['redis:', 'rediss:'])),
     RABBITMQ_URL: setting(urlWithProtocol(['amqp:', 'amqps:'])),
     BODY_LIMIT_KB: setting(intInRange(1, 10_240, 100)),
-    SHUTDOWN_TIMEOUT_MS: setting(intInRange(1_000, 60_000, 10_000)),
+    // Default above the 15 s transaction limit, so a shutdown does not cut a
+    // payment transition short (decision 046). Lower values stay allowed.
+    SHUTDOWN_TIMEOUT_MS: setting(intInRange(1_000, 60_000, 20_000)),
     READINESS_DRAIN_MS: setting(intInRange(0, 30_000, 1_000)),
     LOG_LEVEL: setting(
       z

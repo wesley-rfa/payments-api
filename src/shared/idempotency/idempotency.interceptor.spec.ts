@@ -199,6 +199,13 @@ describe('IdempotencyInterceptor', () => {
     expect(store.rows.get(scopeKey)?.state).toBe('in_progress');
   });
 
+  it('releases the key when the database was too busy (nothing committed)', async () => {
+    const { store, run } = setup({});
+    const busy = new Error('timeout exceeded when trying to connect');
+    await expect(run(() => throwError(() => busy))).rejects.toBe(busy);
+    expect(store.rows.size).toBe(0);
+  });
+
   it('still answers when the result cannot be stored', async () => {
     const { store, run } = setup({});
     store.completeFails = true;

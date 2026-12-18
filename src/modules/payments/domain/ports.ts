@@ -74,12 +74,16 @@ export class ProviderUnavailableError extends Error {
 }
 
 /**
- * The provider refused the operation (for example a capture after a void).
- * The row lock makes this impossible through the API; seeing one means the
- * two systems drifted apart.
+ * The provider refused the operation. With `settledAs`, the payment was
+ * already finished there by a call whose answer never arrived (a capture or a
+ * void that timed out), and the payment can be brought in line with it.
+ * Without it, the two systems drifted apart.
  */
 export class ProviderRejectedError extends Error {
-  constructor(readonly reason: string) {
+  constructor(
+    readonly reason: string,
+    readonly settledAs?: 'captured' | 'voided',
+  ) {
     super(`Payment provider rejected the operation: ${reason}`);
     this.name = 'ProviderRejectedError';
   }

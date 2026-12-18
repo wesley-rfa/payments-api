@@ -3,10 +3,15 @@ import { AppException } from '../../../shared/errors/app.exception.js';
 import type { Payment } from '../domain/payment.js';
 import {
   assertCanTransition,
+  InvalidTransitionError,
   transition,
 } from '../domain/payment-state-machine.js';
 import { PaymentProvider, PaymentRepository } from '../domain/ports.js';
-import { toProviderPayment, toTransitionError } from './transition-errors.js';
+import {
+  callProvider,
+  toProviderPayment,
+  toTransitionError,
+} from './transition-errors.js';
 
 type SettleAction = 'capture' | 'cancel';
 
@@ -23,15 +28,30 @@ abstract class SettlePayment {
 
   async execute(merchantId: string, id: string): Promise<Payment> {
     try {
-      return await this.payments.withLocked(merchantId, id, async (locked) => {
-        if (!locked) throw new AppException('RESOURCE_NOT_FOUND');
-        const { payment } = locked;
-        assertCanTransition(payment.status, this.action);
-        await this.callProvider(payment);
-        return locked.apply(
-          transition(payment, { action: this.action }, new Date()),
-        );
-      });
+      const result = await this.payments.withLocked(
+        merchantId,
+        id,
+        async (locked) => {
+          if (!locked) throw new AppException('RESOURCE_NOT_FOUND');
+          const { payment } = locked;
+          assertCanTransition(payment.status, this.action);
+          const called = await callProvider(locked, () =>
+            this.callProvider(payment),
+          );
+          if (!called.done) return called;
+          return {
+            done: true as const,
+            value: await locked.apply(
+              transition(payment, { action: this.action }, new Date()),
+            ),
+          };
+        },
+      );
+      if (!result.done) {
+        // The provider had already finished the payment another way.
+        throw new InvalidTransitionError(result.reconciled.status, this.action);
+      }
+      return result.value;
     } catch (error) {
       throw toTransitionError(error);
     }
