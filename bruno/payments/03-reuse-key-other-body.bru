@@ -1,0 +1,31 @@
+meta {
+  name: Reuse the key with another body (422)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/v1/payments
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+headers {
+  Idempotency-Key: {{paymentKey}}
+}
+
+body:json {
+  {
+    "amount": 2000,
+    "currency": "BRL"
+  }
+}
+
+assert {
+  res.status: eq 422
+  res.body.code: eq IDEMPOTENCY_KEY_MISMATCH
+}
