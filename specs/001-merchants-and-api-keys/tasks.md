@@ -72,7 +72,7 @@
 
 ## Phase 8: Polish & Cross-Cutting
 
-- [ ] T021 Add test/secrets.e2e-spec.ts using `spawnApp(testEnv({ LOG_LEVEL: 'trace' }))`: onboard, authenticate, a 401 with a well-formed unknown key, an operator call and a rotation; then the full key value, its secret part and the hash (hex and base64) appear in no column of `merchants`/`api_keys` (except the hash column), in no response after creation, and nowhere in stdout/stderr (SC-003)
+- [X] T021 Add test/secrets.e2e-spec.ts using `spawnApp(testEnv({ LOG_LEVEL: 'trace' }))`: onboard, authenticate, a 401 with a well-formed unknown key, an operator call and a rotation; then the full key value, its secret part and the hash (hex and base64) appear in no column of `merchants`/`api_keys` (except the hash column), in no response after creation, and nowhere in stdout/stderr (SC-003)
 - [ ] T022 [P] Add Bruno requests in bruno/merchants/ (onboard with a post-response script saving the key, me, list, create, rotate, revoke) and `operatorKey`/`apiKey` variables in bruno/environments/local.bru
 - [ ] T023 [P] Record decisions in docs/decisions.md (key format and SHA-256 with dummy-hash compare, protected-by-default guard, per-key limit across endpoints with own Redis storage and fast fail open, failed-auth limit per IP and trust proxy, merchant row lock, UUID v7 + keyset pagination, 404 for foreign ids, idempotency deviation) and update README (roadmap status, merchants quickstart) and specs/README.md
 - [ ] T024 Run quickstart.md against the compose stack and the full gate; verify SC-001 and SC-006 (measure auth overhead with 200 sequential requests)

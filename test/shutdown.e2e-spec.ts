@@ -1,33 +1,9 @@
-import { createServer } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { testEnv } from './support/create-test-app.js';
-import { type SpawnedApp, spawnApp } from './support/spawn-app.js';
+import { startReadyApp } from './support/spawn-app.js';
 
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as { port: number };
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
-
-async function startApp(
-  env: Record<string, string>,
-): Promise<{ app: SpawnedApp; base: string }> {
-  const port = await freePort();
-  const app = spawnApp(
-    testEnv({ PORT: String(port), LOG_LEVEL: 'info', ...env }),
-  );
-  const base = `http://127.0.0.1:${port}`;
-  await vi.waitFor(
-    async () => {
-      const res = await fetch(`${base}/health/ready`);
-      expect(res.status).toBe(200);
-    },
-    { timeout: 20_000, interval: 200 },
-  );
-  return { app, base };
-}
+const startApp = (env: Record<string, string>) =>
+  startReadyApp(testEnv({ LOG_LEVEL: 'info', ...env }));
 
 describe('Graceful shutdown (e2e)', () => {
   it('finishes in-flight requests, refuses new ones, ignores a second signal and exits 0', async () => {
