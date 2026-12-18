@@ -124,4 +124,23 @@ describe('RedisThrottlerStorage', () => {
     });
     expect(hit).not.toHaveBeenCalled();
   });
+
+  it('skips Redis for a while after a failure, then tries again', async () => {
+    const { redis, hit } = fakeRedis();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    const storage = new RedisThrottlerStorage(redis);
+
+    hit.mockRejectedValueOnce(new Error('timeout'));
+    await storage.increment('k', 60_000, 5);
+    expect(hit).toHaveBeenCalledTimes(1);
+
+    now.mockReturnValue(1_000_000 + 4_999);
+    expect((await storage.increment('k', 60_000, 5)).isBlocked).toBe(false);
+    expect(hit).toHaveBeenCalledTimes(1);
+
+    now.mockReturnValue(1_000_000 + 5_000);
+    hit.mockResolvedValueOnce([6, 1_000]);
+    expect((await storage.increment('k', 60_000, 5)).isBlocked).toBe(true);
+    expect(hit).toHaveBeenCalledTimes(2);
+  });
 });

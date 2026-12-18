@@ -29,6 +29,8 @@ export type ThrottlerStorageRecord = Awaited<
 /** A slow Redis must not slow every request: give up after this long. */
 export const RATE_LIMIT_TIMEOUT_MS = 200;
 const WARN_INTERVAL_MS = 10_000;
+/** After a failure, skip Redis this long, so only one request pays the timeout. */
+export const RATE_LIMIT_COOLDOWN_MS = 5_000;
 
 interface RateLimitCommands {
   rateLimitHit(key: string, ttlMs: number): Promise<[number, number]>;
@@ -46,13 +48,15 @@ const toSeconds = (ms: number): number => Math.max(1, Math.ceil(ms / 1000));
 /**
  * Rate-limit counters in Redis, shared by every instance. Fails open: when
  * Redis is down, slow or erroring, requests are allowed and a warning is
- * logged, so a cache outage never takes the API down.
+ * logged, so a cache outage never takes the API down. After a failure it
+ * skips Redis for a few seconds, so a hanging Redis delays one request, not all.
  */
 @Injectable()
 export class RedisThrottlerStorage implements ThrottlerStorage {
   private readonly logger = new Logger(RedisThrottlerStorage.name);
   private readonly commands: RateLimitCommands;
   private lastWarnAt = 0;
+  private skipUntil = 0;
 
   constructor(
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
@@ -103,6 +107,7 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
       this.warn(`Redis is ${this.redis.status}`);
       return null;
     }
+    if (Date.now() < this.skipUntil) return null;
     let timer: NodeJS.Timeout | undefined;
     try {
       const timeout = new Promise<never>((_, reject) => {
@@ -114,6 +119,7 @@ export class RedisThrottlerStorage implements ThrottlerStorage {
       const [hits, pttl] = await Promise.race([command(), timeout]);
       return { hits: Number(hits), resetSeconds: toSeconds(Number(pttl)) };
     } catch (error) {
+      this.skipUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
       this.warn((error as Error).message);
       return null;
     } finally {
