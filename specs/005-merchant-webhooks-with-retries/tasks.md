@@ -23,7 +23,7 @@ Every task ends with lint, typecheck, unit and e2e tests passing and one Convent
 - [X] T009 [US1] `WebhookSender` (URL re-check, own agent with a safe `lookup`, `remoteAddress` check, no redirects, one overall `AbortSignal.timeout`, drained body ≤ 64 KiB, external abort) with unit tests against a local server, including a byte-trickling receiver.
 - [X] T010 [US1] Delivery repository: claim (free slots only, lease + token, `SKIP LOCKED`, at most N in flight per endpoint across instances, enabled endpoints only, joined with URL and secret) and `recordAttempt` (guarded by token and `status = 'pending'`, attempts computed in SQL); repository e2e: two claimers over the same due rows send each once, a late result with an expired token changes nothing, the per-endpoint cap holds.
 - [X] T011 [US1] `WebhookWorker`: slot pool, poll and refill, per-attempt log line (ids, attempt, result, duration, correlation id; no URL or secret), shutdown (1 s wait, then abort), with unit tests; check the total shutdown time in the shutdown e2e.
-- [ ] T012 [US1] `test/webhook-delivery.e2e-spec.ts`: signed delivery verified with the contract's `verify` (SC-002, tamper fails), event type filter and `*`, merchant isolation, SC-001 latency, SC-003 triple dispatch, disabled endpoint pauses and resumes, deleted endpoint cancels, rotated secret signs the next attempt.
+- [X] T012 [US1] `test/webhook-delivery.e2e-spec.ts`: signed delivery verified with the contract's `verify` (SC-002, tamper fails), event type filter and `*`, merchant isolation, SC-001 latency, SC-003 triple dispatch, disabled endpoint pauses and resumes, deleted endpoint cancels, rotated secret signs the next attempt.
 
 ## Phase 4: User Story 2 — retries and dead deliveries (P1)
 
