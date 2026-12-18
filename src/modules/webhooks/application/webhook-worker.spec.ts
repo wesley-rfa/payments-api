@@ -44,6 +44,7 @@ function setup(
       claims.push(opts);
       return Promise.resolve(queue.splice(0, opts.limit));
     }),
+    release: vi.fn().mockResolvedValue(undefined),
     recordAttempt: vi.fn((id: string, token: string, record: AttemptRecord) => {
       records.push({ id, token, record });
       return Promise.resolve(true);
@@ -216,6 +217,30 @@ describe('WebhookWorker', () => {
     expect(Date.now() - started).toBeGreaterThanOrEqual(900);
     expect(Date.now() - started).toBeLessThan(2_000);
     expect(t.records).toEqual([]);
+  });
+
+  it('gives back the leases of a claim that returns after shutdown began', async () => {
+    const t = setup();
+    const claim = Promise.withResolvers<ClaimedDelivery[]>();
+    t.repo.claim.mockReturnValueOnce(claim.promise);
+    const filling = t.worker.fill();
+    const stopping = t.worker.beforeApplicationShutdown();
+    claim.resolve([delivery('a')]);
+    await filling;
+    await stopping;
+    expect(t.sender.send).not.toHaveBeenCalled();
+    expect(t.repo.release).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 'a', leaseToken: 'token-a' }),
+    ]);
+  });
+
+  it('cuts a long error to the size of the column', async () => {
+    const t = setup({ queue: [delivery('a')] });
+    t.setResponder(() => Promise.reject(new Error('x'.repeat(2_000))));
+    await t.worker.fill();
+    await t.worker.idle();
+    expect(t.records[0]!.record.error).toHaveLength(500);
+    await t.worker.beforeApplicationShutdown();
   });
 
   it('does nothing when disabled', async () => {

@@ -1,4 +1,9 @@
-import { ConfigValidationError, ENV_KEYS, validateEnv } from './env.schema.js';
+import {
+  ConfigValidationError,
+  ENV_KEYS,
+  EXAMPLE_WEBHOOK_SECRET_KEY,
+  validateEnv,
+} from './env.schema.js';
 
 const valid = {
   DATABASE_URL: 'postgresql://app:s3cret-db@localhost:5434/payments',
@@ -225,6 +230,22 @@ describe('validateEnv', () => {
           reason: 'must be empty in production',
         },
       ]);
+    });
+
+    it('refuses the example webhook key in production only', () => {
+      const example = {
+        ...valid,
+        WEBHOOK_SECRET_KEY: EXAMPLE_WEBHOOK_SECRET_KEY,
+      };
+      expect(
+        problemsOf({ ...example, NODE_ENV: 'production' }).problems,
+      ).toEqual([
+        {
+          name: 'WEBHOOK_SECRET_KEY',
+          reason: 'must not be the example key in production',
+        },
+      ]);
+      expect(() => validateEnv(example)).not.toThrow();
     });
 
     it('rejects a retry base above the cap', () => {

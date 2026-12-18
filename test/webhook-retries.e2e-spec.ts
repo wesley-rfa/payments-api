@@ -77,7 +77,7 @@ describe('Webhook retries (e2e, feature 005 US2)', () => {
   const deliveryOf = (endpointId: string) =>
     prisma.webhookDelivery.findFirstOrThrow({ where: { endpointId } });
 
-  it('succeeds on the third attempt with the same event and body, waiting longer each time', async () => {
+  it('succeeds on the third attempt with the same event and body, waiting at least the backoff of each attempt', async () => {
     const { key } = await onboardMerchant(http);
     const endpoint = await register(key, '/flaky');
     receiver.respond('/flaky', (_req, res, nth) =>

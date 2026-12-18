@@ -21,6 +21,10 @@ for (const [network, prefix] of [
   ['169.254.0.0', 16],
   ['172.16.0.0', 12],
   ['192.0.0.0', 24],
+  ['192.0.2.0', 24], // documentation
+  ['192.88.99.0', 24], // 6to4 relay anycast
+  ['198.51.100.0', 24], // documentation
+  ['203.0.113.0', 24], // documentation
   ['192.168.0.0', 16],
   ['198.18.0.0', 15],
   ['224.0.0.0', 4],
@@ -37,6 +41,10 @@ for (const [network, prefix] of [
   ['fc00::', 7], // unique local
   ['fe80::', 10], // link-local
   ['fec0::', 10], // site-local (deprecated)
+  ['64:ff9b:1::', 48], // local-use NAT64
+  ['::ffff:0:0:0', 96], // SIIT IPv4-translated (::ffff:0:a.b.c.d)
+  ['100::', 64], // discard
+  ['2001:db8::', 32], // documentation
   ['ff00::', 8], // multicast
 ] as const)
   blocked.addSubnet(network, prefix, 'ipv6');

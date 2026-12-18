@@ -21,6 +21,8 @@ import { WebhookSender } from '../infrastructure/webhook-sender.js';
 export const WORKER_SHUTDOWN_WAIT_MS = 1_000;
 /** A lease outlives an attempt by this much, so it never expires mid-attempt. */
 export const LEASE_MARGIN_MS = 15_000;
+/** `last_error` is VARCHAR(500). */
+const MAX_ERROR_LENGTH = 500;
 
 /**
  * Sends due webhook deliveries (feature 005, research R4). Runs in every
@@ -99,6 +101,12 @@ export class WebhookWorker
       this.logger.warn({ msg: 'Webhook claim failed', error: message(error) });
       return;
     }
+    if (this.stopped) {
+      // Shutdown began while claiming: give the rows back instead of leaving
+      // them leased until the lease expires.
+      await this.deliveries.release(claimed).catch(() => undefined);
+      return;
+    }
     for (const delivery of claimed) {
       const work = this.attempt(delivery).finally(() => {
         this.inFlight.delete(work);
@@ -130,7 +138,11 @@ export class WebhookWorker
         this.abort.signal,
       );
     } catch (error) {
-      outcome = { ok: false, statusCode: null, error: message(error) };
+      outcome = {
+        ok: false,
+        statusCode: null,
+        error: message(error).slice(0, MAX_ERROR_LENGTH),
+      };
     }
     // Cut by shutdown: not the endpoint's fault. The lease expires and the
     // attempt is made again by this or another instance.

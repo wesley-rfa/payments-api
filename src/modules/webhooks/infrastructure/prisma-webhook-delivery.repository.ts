@@ -93,6 +93,12 @@ export class PrismaWebhookDeliveryRepository extends WebhookDeliveryRepository {
           LIMIT ${limit}
         ) c, webhook_endpoints e
         WHERE d.id = c.id AND e.id = d.endpoint_id
+          -- Checked again on the row itself: under READ COMMITTED a row changed
+          -- after the subquery's snapshot (canceled by a delete, finished by a
+          -- late result, rescheduled) is re-read here and skipped.
+          AND d.status = 'pending'
+          AND d.next_attempt_at <= now()
+          AND (d.locked_until IS NULL OR d.locked_until <= now())
         RETURNING d.id::text, d.endpoint_id::text, d.merchant_id::text, d.event_id::text,
                   d.event_type, d.body, d.correlation_id, d.attempts, e.url,
                   e.secret_ciphertext, d.lease_token::text`;
@@ -184,7 +190,8 @@ export class PrismaWebhookDeliveryRepository extends WebhookDeliveryRepository {
       DELETE FROM webhook_deliveries WHERE id IN (
         SELECT id FROM webhook_deliveries
         WHERE status <> 'pending' AND updated_at < ${before}
-        LIMIT ${limit})`;
+        LIMIT ${limit})
+      AND status <> 'pending' AND updated_at < ${before}`;
   }
 
   cancelOrphaned(limit: number): Promise<number> {
@@ -195,6 +202,14 @@ export class PrismaWebhookDeliveryRepository extends WebhookDeliveryRepository {
         SELECT d.id FROM webhook_deliveries d
         JOIN webhook_endpoints e ON e.id = d.endpoint_id
         WHERE d.status = 'pending' AND e.deleted_at IS NOT NULL
-        LIMIT ${limit})`;
+        LIMIT ${limit})
+      AND status = 'pending'`;
+  }
+
+  async release(leases: { id: string; leaseToken: string }[]): Promise<void> {
+    for (const { id, leaseToken } of leases)
+      await this.prisma.$executeRaw`
+        UPDATE webhook_deliveries SET locked_until = NULL, lease_token = NULL, updated_at = now()
+        WHERE id = ${id}::uuid AND lease_token = ${leaseToken}::uuid AND status = 'pending'`;
   }
 }

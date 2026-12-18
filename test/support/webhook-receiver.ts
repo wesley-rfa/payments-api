@@ -46,7 +46,7 @@ export async function startWebhookReceiver(): Promise<WebhookReceiver> {
       });
       const nth = log.filter((r) => r.path === path).length;
       const responder = responders.get(path);
-      if (responder) responder(req, res, nth);
+      if (typeof responder === 'function') responder(req, res, nth);
       else res.writeHead(204).end();
     });
   });

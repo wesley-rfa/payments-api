@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { WebhookDeliveryRepository } from '../domain/ports.js';
 
-/** Finished deliveries are kept this long (FR-017, open question 19). */
+/** Finished deliveries are kept this long (FR-019, open question 19). */
 export const DELIVERY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 export const WEBHOOK_RETENTION_INTERVAL_MS = 10 * 60 * 1000;
 export const WEBHOOK_RETENTION_BATCH_SIZE = 1000;

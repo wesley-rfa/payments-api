@@ -34,7 +34,7 @@ export interface WebhookRequest {
   body: string;
 }
 
-type Resolve = (
+export type Resolve = (
   hostname: string,
   options: { all: true; family?: number },
   callback: (
@@ -107,6 +107,9 @@ export class WebhookSender {
     'https:': new https.Agent({ keepAlive: false }),
   };
 
+  /** `resolve` is replaceable for tests: the DNS answer a host name gets. */
+  private resolve: Resolve = dnsLookup as unknown as Resolve;
+
   constructor(config: AppConfigService) {
     this.policy = {
       allowHttp: config.get('WEBHOOK_ALLOW_HTTP'),
@@ -148,7 +151,7 @@ export class WebhookSender {
         {
           method: 'POST',
           agent: this.agents[url.protocol as 'http:' | 'https:'],
-          lookup: safeLookup(allowPrivate),
+          lookup: safeLookup(allowPrivate, this.resolve),
           signal,
           headers: {
             'content-type': 'application/json',

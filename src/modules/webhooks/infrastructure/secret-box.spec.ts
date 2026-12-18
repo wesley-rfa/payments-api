@@ -41,6 +41,10 @@ describe('SecretBox', () => {
     expect(() =>
       box.decrypt([format, iv, tag, flipped].join('.'), endpointId),
     ).toThrow(SecretDecryptionError);
+    const truncatedTag = [format, iv, tag!.slice(0, 8), ciphertext].join('.');
+    expect(() => box.decrypt(truncatedTag, endpointId)).toThrow(
+      SecretDecryptionError,
+    );
     expect(() => box.decrypt('', endpointId)).toThrow(SecretDecryptionError);
     expect(() => box.decrypt('v2.a.b.c', endpointId)).toThrow(
       SecretDecryptionError,

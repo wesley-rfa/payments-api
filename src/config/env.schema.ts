@@ -85,6 +85,10 @@ const hostList = z
 const setting = <T extends z.ZodType>(schema: T) =>
   z.preprocess(blankToUndefined, schema);
 
+/** The published development key of `.env.example`: never valid in production. */
+export const EXAMPLE_WEBHOOK_SECRET_KEY =
+  'ZGV2LW9ubHktd2ViaG9vay1rZXktbm90LXNlY3JldCE=';
+
 export const envSchema = z
   .object({
     NODE_ENV: setting(
@@ -212,6 +216,16 @@ export const envSchema = z
     {
       path: ['WEBHOOK_ALLOWED_PRIVATE_HOSTS'],
       message: 'must be empty in production',
+      when: () => true,
+    },
+  )
+  .refine(
+    (env) =>
+      env.NODE_ENV !== 'production' ||
+      env.WEBHOOK_SECRET_KEY !== EXAMPLE_WEBHOOK_SECRET_KEY,
+    {
+      path: ['WEBHOOK_SECRET_KEY'],
+      message: 'must not be the example key in production',
       when: () => true,
     },
   );

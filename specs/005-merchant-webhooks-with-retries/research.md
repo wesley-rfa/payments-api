@@ -67,6 +67,6 @@
 ## R9. Testing
 
 - A test receiver (`test/support/webhook-receiver.ts`): a `node:http` server on `127.0.0.1` with a scripted answer per request (status, delay), recording headers and raw bodies.
-- Each 005 e2e file uses `startIsolatedStack` (decision 054) with the worker and consumers on, `WEBHOOK_ALLOW_INSECURE_URLS=true`, a short backoff (base 50 ms, max 200 ms) and a short time limit.
+- Each 005 e2e file uses `startIsolatedStack` (decision 054) with the worker and consumers on, `WEBHOOK_ALLOW_HTTP=true` and `WEBHOOK_ALLOWED_PRIVATE_HOSTS=127.0.0.1`, a short backoff (base 50 ms, max 200 ms) and a short time limit.
 - Unit tests: URL policy, blocked ranges (including IPv4-mapped, NAT64, 6to4 and Teredo), signature, backoff with jitter bounds, secret encryption round trip, tamper and wrong-endpoint detection, worker outcomes and the per-attempt log fields.
 - Concurrency tests on the real database: two workers over the same due deliveries (each attempt sent once), a late result with an expired token, two concurrent creations at 9 endpoints, delete during dispatch.

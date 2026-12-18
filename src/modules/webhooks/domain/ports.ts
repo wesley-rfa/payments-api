@@ -133,4 +133,7 @@ export abstract class WebhookDeliveryRepository {
 
   /** Cancels up to `limit` pending deliveries whose endpoint is deleted. */
   abstract cancelOrphaned(limit: number): Promise<number>;
+
+  /** Gives back claimed leases that will not be attempted (shutdown). */
+  abstract release(leases: { id: string; leaseToken: string }[]): Promise<void>;
 }

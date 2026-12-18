@@ -188,6 +188,48 @@ describe('WebhookSender (local receiver)', () => {
     expect(received).toEqual([]);
   });
 
+  it('resolves host names itself and refuses one that resolves to a private address', async () => {
+    const sender = senderWith({ WEBHOOK_ALLOWED_PRIVATE_HOSTS: [] });
+    Object.assign(sender, {
+      resolve: (
+        _h: string,
+        _o: unknown,
+        cb: (e: null, a: LookupAddress[]) => void,
+      ) => cb(null, [{ address: '127.0.0.1', family: 4 }]),
+    });
+    const port = new URL(base).port;
+    const outcome = await sender.send({
+      ...request(),
+      url: `http://hooks.example.test:${port}/x`,
+    });
+    expect(outcome).toEqual({
+      ok: false,
+      statusCode: null,
+      error: 'blocked address',
+    });
+    expect(received).toEqual([]);
+  });
+
+  it('connects to the address its own lookup checked', async () => {
+    const sender = senderWith({
+      WEBHOOK_ALLOWED_PRIVATE_HOSTS: ['hooks.example.test'],
+    });
+    Object.assign(sender, {
+      resolve: (
+        _h: string,
+        _o: unknown,
+        cb: (e: null, a: LookupAddress[]) => void,
+      ) => cb(null, [{ address: '127.0.0.1', family: 4 }]),
+    });
+    const port = new URL(base).port;
+    const outcome = await sender.send({
+      ...request(),
+      url: `http://hooks.example.test:${port}/named`,
+    });
+    expect(outcome).toEqual({ ok: true, statusCode: 204 });
+    expect(received.map((r) => r.path)).toEqual(['/named']);
+  });
+
   it('reports a refused connection', async () => {
     const closed = createServer();
     await new Promise<void>((resolve) =>

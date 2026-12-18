@@ -5,6 +5,7 @@ import { AppConfigService } from '../../../config/app-config.service.js';
 const FORMAT = 'v1';
 const ALGORITHM = 'aes-256-gcm';
 const IV_BYTES = 12;
+const TAG_BYTES = 16;
 
 /** A new signing secret: `whsec_` + 32 random bytes in base64url (research R1). */
 export const generateWebhookSecret = (): string =>
@@ -53,7 +54,11 @@ export class SecretBox {
       .slice(1)
       .map((part) => Buffer.from(part, 'base64url'));
     try {
-      const decipher = createDecipheriv(ALGORITHM, this.key, iv!);
+      if (iv!.length !== IV_BYTES || tag!.length !== TAG_BYTES)
+        throw new SecretDecryptionError();
+      const decipher = createDecipheriv(ALGORITHM, this.key, iv!, {
+        authTagLength: TAG_BYTES,
+      });
       decipher.setAAD(Buffer.from(endpointId));
       decipher.setAuthTag(tag!);
       return Buffer.concat([
