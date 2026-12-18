@@ -44,7 +44,7 @@
 
 ## Phase 6: User Story 4 - Concurrency (P1)
 
-- [ ] T013 [US4] Write test/payment-concurrency.e2e-spec.ts: 20 concurrent captures → one `200`, nineteen `409`, one capture row, one `captured` event (SC-001, repeated 20 times in a loop over fresh payments); capture and cancel at once → one wins and the final state matches the winner; 10 concurrent confirms → one authorize row and one `authorized` event; SC-007 with an app using `DATABASE_POOL_MAX` 4: 8 concurrent transitions on one payment and 8 on different payments → every answer is `200`, `409` or `503`, never `500`
+- [X] T013 [US4] Write test/payment-concurrency.e2e-spec.ts: 20 concurrent captures → one `200`, nineteen `409`, one capture row, one `captured` event (SC-001, repeated 20 times in a loop over fresh payments); capture and cancel at once → one wins and the final state matches the winner; 10 concurrent confirms → one authorize row and one `authorized` event; SC-007 with an app using `DATABASE_POOL_MAX` 4: 8 concurrent transitions on one payment and 8 on different payments → every answer is `200`, `409` or `503`, never `500`
 
 ## Phase 7: User Story 5 - History (P2)
 
