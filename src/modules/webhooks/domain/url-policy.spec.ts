@@ -69,6 +69,8 @@ describe('checkUrl', () => {
     ['https://[::ffff:169.254.169.254]/latest', 'not_allowed'],
     ['https://localhost/hooks', 'not_allowed'],
     ['https://api.localhost/hooks', 'not_allowed'],
+    ['https://localhost./hooks', 'not_allowed'],
+    ['https://LOCALHOST/hooks', 'not_allowed'],
     ['https://10.0.0.5:9200/', 'not_allowed'],
   ])('rejects %s as %s', (url, reason) => {
     const result = checkUrl(url, strict);

@@ -27,7 +27,7 @@ Every task ends with lint, typecheck, unit and e2e tests passing and one Convent
 
 ## Phase 4: User Story 2 — retries and dead deliveries (P1)
 
-- [ ] T013 [US2] `test/webhook-retries.e2e-spec.ts`: fails twice then succeeds (same event id and body, growing delays), always fails → dead after exactly max attempts with the last status, timeout counts as failure, redirect not followed, SC-005 slow endpoint with a steady flow does not delay another, SC-007 blocked address (by name and by IP literal) never called with the settings off, SC-008 restart during an attempt (spawned app killed).
+- [X] T013 [US2] `test/webhook-retries.e2e-spec.ts`: fails twice then succeeds (same event id and body, growing delays), always fails → dead after exactly max attempts with the last status, timeout counts as failure, redirect not followed, SC-005 slow endpoint with a steady flow does not delay another, SC-007 blocked address (by name and by IP literal) never called with the settings off, SC-008 restart during an attempt (spawned app killed).
 
 ## Phase 5: User Story 3 — inspect and resend (P2)
 

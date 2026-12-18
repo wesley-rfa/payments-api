@@ -69,9 +69,15 @@ export function isBlockedAddress(address: string): boolean {
   return blocked.check(plain, 'ipv6');
 }
 
-/** The URL's host without IPv6 brackets, lower-cased. */
+/**
+ * The URL's host without IPv6 brackets or a trailing dot (`localhost.` is
+ * `localhost`), lower-cased.
+ */
 export const hostOf = (url: URL): string =>
-  url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  url.hostname
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.$/, '')
+    .toLowerCase();
 
 const isLocalName = (host: string) =>
   host === 'localhost' || host.endsWith('.localhost');
