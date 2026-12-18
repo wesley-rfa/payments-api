@@ -19,6 +19,10 @@ export class PrismaService
       adapter: new PrismaPg({
         connectionString: config.get('DATABASE_URL'),
         connectionTimeoutMillis: 2_000,
+        // A frozen or silently dropped connection must fail, not hang a pool client forever.
+        query_timeout: 10_000,
+        statement_timeout: 10_000,
+        keepAlive: true,
       }),
     });
   }

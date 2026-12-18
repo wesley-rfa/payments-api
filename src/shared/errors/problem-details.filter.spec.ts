@@ -54,6 +54,7 @@ describe('classify', () => {
   it.each([
     [new AppException('CONFLICT'), 'CONFLICT'],
     [new NotFoundException('Cannot GET /x'), 'ROUTE_NOT_FOUND'],
+    [new NotFoundException('Payment not found'), 'RESOURCE_NOT_FOUND'],
     [
       new BadRequestException('Unexpected token', {
         cause: { type: 'entity.parse.failed' },
@@ -108,7 +109,7 @@ describe('ProblemDetailsFilter', () => {
     const { filter, host, body, res } = setup({
       'accept-language': 'fr;q=0.9, pt-BR;q=0.8',
     });
-    filter.catch(new NotFoundException(), host);
+    filter.catch(new NotFoundException('Cannot GET /v1/things'), host);
     expect(body()).toMatchObject({
       code: 'ROUTE_NOT_FOUND',
       title: 'pt-BR:errors.ROUTE_NOT_FOUND.title',
@@ -118,7 +119,7 @@ describe('ProblemDetailsFilter', () => {
 
   it('passes interpolation values to the translation', () => {
     const { filter, host, translate } = setup();
-    filter.catch(new NotFoundException(), host);
+    filter.catch(new NotFoundException('Cannot GET /v1/things'), host);
     expect(translate).toHaveBeenCalledWith('errors.ROUTE_NOT_FOUND.detail', {
       locale: 'en',
       args: expect.objectContaining({
@@ -145,6 +146,27 @@ describe('ProblemDetailsFilter', () => {
       expect.any(String),
     );
     log.mockRestore();
+  });
+
+  it('logs errors raised before the HTTP logger ran', () => {
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const { filter, host } = setup();
+    filter.catch(
+      new HttpException('bad json', 400, {
+        cause: { type: 'entity.parse.failed' },
+      }),
+      host,
+    );
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requestId: 'req-1',
+        code: 'MALFORMED_REQUEST',
+      }),
+      expect.any(String),
+    );
+    warn.mockRestore();
   });
 
   it('does not write when the response was already sent', () => {

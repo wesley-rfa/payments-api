@@ -23,6 +23,10 @@
     "title": "Route not found",
     "detail": "No route matches {method} {path}."
   },
+  "RESOURCE_NOT_FOUND": {
+    "title": "Resource not found",
+    "detail": "The requested resource does not exist."
+  },
   "CONFLICT": {
     "title": "Conflict",
     "detail": "The request conflicts with the current state of the resource."

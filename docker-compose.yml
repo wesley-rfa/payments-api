@@ -2,8 +2,8 @@
 # Ports are fixed so this project can run next to others on the same machine.
 name: payments-api
 
-x-app-env: &app-env
-  # In-network addresses; .env holds the host-port equivalents for running the API outside Docker.
+x-app-env:
+  &app-env # In-network addresses; .env holds the host-port equivalents for running the API outside Docker.
   DATABASE_URL: postgresql://payments:payments@postgres:5432/payments
   REDIS_URL: redis://redis:6379
   RABBITMQ_URL: amqp://payments:payments@rabbitmq:5672
@@ -73,6 +73,8 @@ services:
     environment:
       <<: *app-env
       PORT: 3100
+      # pino-pretty is a dev dependency, absent from the production image.
+      LOG_PRETTY: 'false'
     ports:
       - '3100:3100'
     depends_on:

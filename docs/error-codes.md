@@ -71,6 +71,12 @@ and never translated; `title`, `detail` and field `message`s follow the `Accept-
 - **Title (en):** Route not found
 - **When:** No route matches the method and path (including an unsupported method on an existing path).
 
+## RESOURCE_NOT_FOUND
+
+- **Status:** 404
+- **Title (en):** Resource not found
+- **When:** The route exists but the resource it names does not (for example, an unknown id).
+
 ## CONFLICT
 
 - **Status:** 409
@@ -87,7 +93,7 @@ and never translated; `title`, `detail` and field `message`s follow the `Accept-
 
 - **Status:** 415
 - **Title (en):** Unsupported media type
-- **When:** The body uses a content type or encoding the API does not accept.
+- **When:** The body declares a charset or content encoding the API does not accept. A body sent without `Content-Type: application/json` is not parsed, so a route that needs one answers `VALIDATION_FAILED` instead.
 
 ## TOO_MANY_REQUESTS
 

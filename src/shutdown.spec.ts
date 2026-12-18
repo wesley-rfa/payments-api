@@ -13,14 +13,12 @@ function setup(close: () => Promise<void>) {
   const exit = vi
     .spyOn(process, 'exit')
     .mockImplementation((() => undefined) as never);
-  const closeIdleConnections = vi.fn();
   const closeApp = vi.fn(close);
   const app = {
     close: closeApp,
-    getHttpServer: () => ({ closeIdleConnections }),
   } as unknown as INestApplication;
   installShutdown(app, 1_000);
-  return { handlers, exit, closeApp, closeIdleConnections };
+  return { handlers, exit, closeApp };
 }
 
 describe('installShutdown', () => {
@@ -61,15 +59,6 @@ describe('installShutdown', () => {
     finish();
     await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(0));
     expect(exit).toHaveBeenCalledTimes(1);
-  });
-
-  it('closes idle keep-alive connections while draining', () => {
-    const { handlers, closeIdleConnections } = setup(
-      () => new Promise<void>(() => undefined),
-    );
-    handlers.get('SIGTERM')!('SIGTERM');
-    vi.advanceTimersByTime(250);
-    expect(closeIdleConnections).toHaveBeenCalledTimes(2);
   });
 
   it('forces exit 1 when the timeout passes', () => {

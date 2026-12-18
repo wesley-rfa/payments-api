@@ -97,7 +97,7 @@ One entry per relevant decision: context, decision, alternatives, consequence. N
 - **Context:** Requests rejected while parsing the body (bad JSON, too large) must still carry an `X-Request-Id`.
 - **Decision:** The app is created with `bodyParser: false`. `configureApp()` registers, in order: helmet, the request-id middleware, then the JSON parser with the size limit. A client id is reused only if it is 1–128 safe characters, otherwise a UUID is generated. The same function is used by `main.ts` and the e2e tests.
 - **Alternatives:** Nest module middleware (runs after the body parser, too late); trusting any client value (log injection risk).
-- **Consequence:** Every response, including parser errors, has an id that also appears in the logs.
+- **Consequence:** Every response, including parser errors, has an id that also appears in the logs. Requests rejected by the body parser never reach the HTTP logger, so the error filter logs them itself (with the id and the code).
 
 ## 013 — Structured logs with nestjs-pino
 
@@ -110,17 +110,17 @@ One entry per relevant decision: context, decision, alternatives, consequence. N
 
 - **Context:** The API must start and stay alive while a dependency is down, and report it in readiness.
 - **Decision:**
-  - Redis with `ioredis`: reconnects forever (200 ms steps up to 5 s), offline queue disabled so commands fail fast instead of piling up, each distinct error logged once.
+  - Redis with `ioredis`: reconnects forever (200 ms steps up to 5 s), offline queue disabled so commands fail fast while disconnected, a 2 s command timeout and TCP keep-alive for connections that are open but silent, each distinct error logged once.
   - RabbitMQ with `amqplib` 2's built-in recovery: exponential backoff with jitter (200 ms up to 10 s), the app does not wait for the first connection, and an `error` listener is always attached (without one an error event crashes Node).
   - The broker readiness check opens and closes a channel, because a frozen broker keeps the TCP connection open and the connection state alone would still say "up".
-  - Prisma connects lazily, so a database down at boot does not stop the process.
+  - Prisma connects lazily, so a database down at boot does not stop the process. Queries time out after 10 s and sockets use TCP keep-alive, so a frozen database cannot hold pool connections forever.
 - **Alternatives:** `@nestjs/microservices` RabbitMQ transport (built for request/response and event patterns, less control over connections); waiting for every dependency at boot (a down dependency would crash-loop the container).
 - **Consequence:** E2E tests pause real containers and check that readiness goes to 503 and back within 10 seconds.
 
 ## 015 — Graceful shutdown owned by main.ts
 
 - **Context:** On deploy, in-flight requests must finish and the orchestrator must stop sending traffic first.
-- **Decision:** `src/shutdown.ts` listens to SIGTERM and SIGINT itself instead of `enableShutdownHooks()`. On the first signal it starts a watchdog (`SHUTDOWN_TIMEOUT_MS`, logs "forced shutdown" and exits 1), calls `app.close(signal)` and exits 0. Inside `close()`: Terminus answers readiness `shutting_down` for `READINESS_DRAIN_MS` (SIGTERM only), the HTTP server stops accepting and lets in-flight requests finish, idle keep-alive sockets are closed, then Prisma, Redis and RabbitMQ disconnect. Later signals are ignored.
+- **Decision:** `src/shutdown.ts` listens to SIGTERM and SIGINT itself instead of `enableShutdownHooks()`. On the first signal it starts a watchdog (`SHUTDOWN_TIMEOUT_MS`, logs "forced shutdown" and exits 1), calls `app.close(signal)` and exits 0. Inside `close()`: Terminus answers readiness `shutting_down` for `READINESS_DRAIN_MS` (SIGTERM only), the HTTP server stops accepting and lets in-flight requests finish (Node closes idle keep-alive sockets on its own), then Prisma, Redis and RabbitMQ disconnect. Later signals are ignored.
 - **Alternatives:** `enableShutdownHooks()` (removes its handler after the first signal, so a second Ctrl+C kills the process mid-drain, and the exit code is 143, not 0).
 - **Consequence:** An e2e test spawns the real process, sends SIGTERM during 20 slow requests and checks that all 20 succeed and the exit code is 0.
 

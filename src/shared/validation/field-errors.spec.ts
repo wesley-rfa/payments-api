@@ -7,6 +7,8 @@ const catalog: Record<string, string> = {
   'validation.invalid_format.email': 'bad email',
   'validation.unrecognized_keys': 'unknown field',
   'validation.custom': 'invalid',
+  'validation.too_small.number': 'at least {minimum}',
+  'validation.too_small.number_exclusive': 'greater than {minimum}',
 };
 const translate: IssueTranslator = (key, args) =>
   catalog[key]?.replace(/\{(\w+)\}/g, (_, name: string) => String(args[name]));
@@ -55,6 +57,16 @@ describe('toFieldErrors', () => {
     expect(errors).toEqual([
       { path: 'query.a', code: 'unrecognized_keys', message: 'unknown field' },
       { path: 'query.b', code: 'unrecognized_keys', message: 'unknown field' },
+    ]);
+  });
+
+  it('uses the exclusive-bound message for gt/positive', async () => {
+    const result = await z
+      .object({ amount: z.number().positive() })
+      ['~standard'].validate({ amount: 0 });
+    const issues = 'issues' in result && result.issues ? result.issues : [];
+    expect(toFieldErrors('body', issues, translate)).toEqual([
+      { path: 'body.amount', code: 'too_small', message: 'greater than 0' },
     ]);
   });
 

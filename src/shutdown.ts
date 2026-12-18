@@ -1,4 +1,3 @@
-import type { Server } from 'node:http';
 import { Logger } from '@nestjs/common';
 import type { INestApplication } from '@nestjs/common';
 
@@ -11,7 +10,7 @@ const SIGNALS = ['SIGTERM', 'SIGINT'] as const;
  *
  * On the first signal: start a watchdog (`timeoutMs`), then `app.close(signal)`,
  * which runs, in order, the readiness drain (SIGTERM only), the HTTP server close
- * (in-flight requests finish) and the clients' `onApplicationShutdown`. Exit 0
+ * (in-flight requests finish; Node closes idle keep-alive sockets itself) and the clients' `onApplicationShutdown`. Exit 0
  * when done, 1 if the watchdog fires first. Later signals are ignored.
  */
 export function installShutdown(
@@ -36,10 +35,6 @@ export function installShutdown(
       process.exit(1);
     }, timeoutMs);
 
-    // Keep-alive sockets with no request in flight would hold server.close() open.
-    const server = app.getHttpServer() as Server;
-    const sweeper = setInterval(() => server.closeIdleConnections(), 100);
-
     try {
       // The signal reaches the lifecycle hooks: Terminus drains readiness on SIGTERM only.
       await (app as unknown as { close(signal?: string): Promise<void> }).close(
@@ -51,7 +46,6 @@ export function installShutdown(
       logger.error({ err: error }, 'Shutdown failed');
       process.exit(1);
     } finally {
-      clearInterval(sweeper);
       clearTimeout(watchdog);
     }
   };

@@ -23,6 +23,10 @@
     "title": "Rota não encontrada",
     "detail": "Nenhuma rota corresponde a {method} {path}."
   },
+  "RESOURCE_NOT_FOUND": {
+    "title": "Recurso não encontrado",
+    "detail": "O recurso solicitado não existe."
+  },
   "CONFLICT": {
     "title": "Conflito",
     "detail": "A requisição conflita com o estado atual do recurso."

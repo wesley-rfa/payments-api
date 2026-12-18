@@ -22,7 +22,7 @@ export function resolveLocale(
       const [tag = '', ...params] = entry.trim().split(';');
       const qParam = params
         .map((p) => p.trim())
-        .find((p) => p.startsWith('q='));
+        .find((p) => p.toLowerCase().startsWith('q='));
       const q = qParam === undefined ? 1 : Number(qParam.slice(2));
       return { tag: tag.trim(), q, index };
     })

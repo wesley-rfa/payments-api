@@ -31,7 +31,6 @@ const CODE_BY_STATUS: Partial<Record<number, ErrorCode>> = {
   [HttpStatus.BAD_REQUEST]: 'BAD_REQUEST',
   [HttpStatus.UNAUTHORIZED]: 'UNAUTHORIZED',
   [HttpStatus.FORBIDDEN]: 'FORBIDDEN',
-  // Nest raises a plain NotFoundException only when no route matches.
   [HttpStatus.NOT_FOUND]: 'ROUTE_NOT_FOUND',
   [HttpStatus.CONFLICT]: 'CONFLICT',
   [HttpStatus.PAYLOAD_TOO_LARGE]: 'PAYLOAD_TOO_LARGE',
@@ -71,6 +70,13 @@ export function classify(exception: unknown): ClassifiedError {
     if (parserCode) return { code: parserCode, params: {}, unexpected: false };
 
     const status = exception.getStatus();
+    // Nest's router raises `Cannot <METHOD> <path>`; any other 404 is about a resource.
+    if (
+      status === HttpStatus.NOT_FOUND &&
+      !exception.message.startsWith('Cannot ')
+    ) {
+      return { code: 'RESOURCE_NOT_FOUND', params: {}, unexpected: false };
+    }
     const code = CODE_BY_STATUS[status];
     if (code) return { code, params: {}, unexpected: false };
     if (status < 500)
@@ -106,6 +112,13 @@ export class ProblemDetailsFilter implements ExceptionFilter {
       this.logger.error(
         { requestId, err: exception },
         `Unhandled error on ${req.method} ${req.originalUrl}`,
+      );
+    } else if ((req as { log?: unknown }).log === undefined) {
+      // Rejected by the body parser, before the HTTP logger middleware ran:
+      // log it here so its request id can still be found.
+      this.logger.warn(
+        { requestId, method: req.method, url: req.originalUrl, code },
+        `Request rejected before routing: ${code}`,
       );
     }
     if (res.headersSent) {

@@ -92,6 +92,19 @@ describe('validateEnv', () => {
     ]);
   });
 
+  it('reports the drain/timeout rule together with other problems', () => {
+    const { problems } = problemsOf({
+      ...valid,
+      DATABASE_URL: undefined,
+      READINESS_DRAIN_MS: '20000',
+      SHUTDOWN_TIMEOUT_MS: '10000',
+    });
+    expect(problems.map((p) => p.name).sort()).toEqual([
+      'DATABASE_URL',
+      'READINESS_DRAIN_MS',
+    ]);
+  });
+
   it('exposes the full list of setting names', () => {
     expect(ENV_KEYS).toContain('DATABASE_URL');
     expect(ENV_KEYS).toHaveLength(10);

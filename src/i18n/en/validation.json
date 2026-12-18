@@ -9,7 +9,8 @@
     "array": {
       "one": "must have at least {count} item",
       "other": "must have at least {count} items"
-    }
+    },
+    "number_exclusive": "must be greater than {minimum}"
   },
   "too_big": {
     "string": {
@@ -20,7 +21,8 @@
     "array": {
       "one": "must have at most {count} item",
       "other": "must have at most {count} items"
-    }
+    },
+    "number_exclusive": "must be less than {maximum}"
   },
   "invalid_format": {
     "email": "must be a valid email address",

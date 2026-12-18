@@ -63,15 +63,19 @@ export const envSchema = z
     ),
     LOG_PRETTY: setting(booleanString),
   })
-  .superRefine((env, ctx) => {
-    if (env.READINESS_DRAIN_MS >= env.SHUTDOWN_TIMEOUT_MS) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['READINESS_DRAIN_MS'],
-        message: 'must be lower than SHUTDOWN_TIMEOUT_MS',
-      });
-    }
-  });
+  // `when` keeps this check running even if other settings are invalid, so every
+  // problem is listed in one run.
+  .refine(
+    (env) =>
+      typeof env.READINESS_DRAIN_MS !== 'number' ||
+      typeof env.SHUTDOWN_TIMEOUT_MS !== 'number' ||
+      env.READINESS_DRAIN_MS < env.SHUTDOWN_TIMEOUT_MS,
+    {
+      path: ['READINESS_DRAIN_MS'],
+      message: 'must be lower than SHUTDOWN_TIMEOUT_MS',
+      when: () => true,
+    },
+  );
 
 export type Env = z.infer<typeof envSchema>;
 

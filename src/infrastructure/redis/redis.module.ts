@@ -21,6 +21,9 @@ function createRedisClient(config: AppConfigService): Redis {
     enableOfflineQueue: false,
     maxRetriesPerRequest: 1,
     connectTimeout: 2_000,
+    // Fail a command on a connection that is open but not answering.
+    commandTimeout: 2_000,
+    keepAlive: 10_000,
     retryStrategy: redisRetryDelay,
   });
   let lastError: string | undefined;

@@ -14,7 +14,7 @@ import { HealthController } from './health.controller.js';
         // On SIGTERM, readiness answers "shutting_down" for this long before the
         // server stops accepting connections, so the orchestrator stops routing.
         gracefulShutdownTimeoutMs: config.get('READINESS_DRAIN_MS'),
-        errorLogStyle: 'pretty',
+        errorLogStyle: 'json',
       }),
     }),
   ],

@@ -33,10 +33,14 @@ function argsOf(issue: Issue): Record<string, unknown> {
   return args;
 }
 
-/** Catalog keys tried in order: `<code>.<format>`, `<code>.<origin>`, `<code>`, then `custom`. */
+/** Catalog keys tried in order: `<code>.<origin>_exclusive`, `<code>.<format>`, `<code>.<origin>`, `<code>`, then `custom`. */
 function keysOf(issue: Issue): string[] {
   const code = typeof issue.code === 'string' ? issue.code : 'custom';
-  const keys = [issue.format, issue.origin]
+  const origin = typeof issue.origin === 'string' ? issue.origin : undefined;
+  // `gt`/`lt`/`positive()` are exclusive bounds: "greater than", not "at least".
+  const exclusive =
+    issue.inclusive === false && origin ? `${origin}_exclusive` : undefined;
+  const keys = [exclusive, issue.format, origin]
     .filter((value): value is string => typeof value === 'string')
     .map((suffix) => `validation.${code}.${suffix}`);
   return [...keys, `validation.${code}`, 'validation.custom'];

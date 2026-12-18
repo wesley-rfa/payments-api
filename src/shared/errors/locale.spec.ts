@@ -22,6 +22,7 @@ describe('resolveLocale', () => {
     ['@@@, ;;;', 'en'],
     ['pt-BR;q=abc', 'en'],
     ['pt-BR;q=2', 'en'],
+    ['en;Q=0.1, pt', 'pt-BR'],
   ])('%j → %s', (header, expected) => {
     expect(resolveLocale(header, match, 'en')).toBe(expected);
   });

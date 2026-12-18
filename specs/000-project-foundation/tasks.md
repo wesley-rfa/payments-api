@@ -99,7 +99,7 @@ description: "Task list for 000-project-foundation"
 **Independent Test**: pause a dependency → readiness 503 naming it, liveness 200; SIGTERM during 20 slow requests → all complete, exit 0
 
 - [X] T026 [US4] Add health indicators src/infrastructure/prisma/prisma.health.ts (`database`), src/infrastructure/redis/redis.health.ts (`cache`), src/infrastructure/rabbitmq/rabbitmq.health.ts (`broker`) (1 s timeout, no connection strings in messages) and `GET /health/ready` per data-model.md `HealthReport` in src/health/health.controller.ts; `TerminusModule.forRoot` with `gracefulShutdownTimeoutMs` from `READINESS_DRAIN_MS` (async registration, or a value read through the validated config); extend test/health.e2e-spec.ts (ready with all up)
-- [X] T027 [US4] Implement shutdown in src/main.ts (research R9): `process.once` for SIGTERM/SIGINT with a draining flag, watchdog (`SHUTDOWN_TIMEOUT_MS`, log "forced shutdown", exit 1), `app.close()`, `server.closeIdleConnections()` after `close()`, `process.exit(0)`; no `enableShutdownHooks()` for these signals
+- [X] T027 [US4] Implement shutdown in src/main.ts (research R9): `process.once` for SIGTERM/SIGINT with a draining flag, watchdog (`SHUTDOWN_TIMEOUT_MS`, log "forced shutdown", exit 1), `app.close()`, `process.exit(0)` (idle keep-alive sockets are closed by Node during `server.close()`; an explicit sweeper was removed after it raced with reused connections); no `enableShutdownHooks()` for these signals
 - [X] T028 [US4] Add test/health-outage.e2e-spec.ts with dedicated Postgres/Redis/RabbitMQ containers: pause Redis → readiness 503 with `cache` down within 10 s, liveness 200, unpause → ready within 10 s; same for RabbitMQ (`broker`); app started while Postgres is paused → process keeps running, readiness 503, ready after unpause
 - [X] T029 [US4] Add test/shutdown.e2e-spec.ts spawning `node dist/main.js`: 20 concurrent `GET /v1/diagnostics/slow?ms=1500&touchDependencies=true`, SIGTERM after they start → all 20 answer 200, new connections refused, exit code 0; a second SIGTERM during draining is ignored (still exit 0); with `SHUTDOWN_TIMEOUT_MS` shorter than an in-flight request → "forced shutdown" logged and exit 1
 
@@ -136,7 +136,7 @@ description: "Task list for 000-project-foundation"
 ## Phase 9: Polish & cross-cutting
 
 - [X] T036 Record decisions in docs/decisions.md (Zod validation, Problem Details filter + custom validation pipe, request-id before body parser, nestjs-pino, ioredis/amqplib with reconnect, shutdown owned by main.ts, Vitest projects + Testcontainers, Express kept, ports 5434/6381, constitution deviations IV/V/VI/VII) and update specs/README.md status
-- [ ] T037 Run quickstart.md end to end and verify the criteria without automated tests: SC-001 (time `docker compose up` to ready), SC-007 (CI duration on the PR), SC-008 (README → first request); confirm `npm run test:cov` meets the threshold; fix anything that diverges
+- [X] T037 Run quickstart.md end to end and verify the criteria without automated tests: SC-001 (time `docker compose up` to ready), SC-007 (CI duration on the PR), SC-008 (README → first request); confirm `npm run test:cov` meets the threshold; fix anything that diverges
 
 ---
 
