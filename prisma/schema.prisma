@@ -13,13 +13,14 @@ datasource db {
 
 /// A business using the API.
 model Merchant {
-  id        String   @id @default(uuid(7)) @db.Uuid
+  id        String    @id @default(uuid(7)) @db.Uuid
   name      String
   /// Stored trimmed and lower-cased.
-  email     String   @unique(map: "merchants_email_key")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  email     String    @unique(map: "merchants_email_key")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   apiKeys   ApiKey[]
+  payments  Payment[]
 
   @@map("merchants")
 }
@@ -39,4 +40,62 @@ model ApiKey {
 
   @@index([merchantId, id])
   @@map("api_keys")
+}
+
+/// Payment lifecycle. Feature 003 adds the other states.
+enum PaymentStatus {
+  pending
+
+  @@map("payment_status")
+}
+
+/// Money a merchant wants to collect. Amounts are integer minor units (1050 = 10.50).
+model Payment {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  merchantId     String        @map("merchant_id") @db.Uuid
+  merchant       Merchant      @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  /// CHECK 1..999999999999 in the migration.
+  amount         BigInt
+  /// CHECK BRL, USD, EUR in the migration.
+  currency       String        @db.Char(3)
+  status         PaymentStatus @default(pending)
+  description    String?       @db.VarChar(255)
+  metadata       Json          @default("{}")
+  /// Bound to this payment forever: the same key never creates a second payment.
+  idempotencyKey String        @map("idempotency_key") @db.VarChar(255)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([merchantId, idempotencyKey], map: "payments_merchant_id_idempotency_key_key")
+  @@index([merchantId, id])
+  @@map("payments")
+}
+
+enum IdempotencyState {
+  in_progress
+  completed
+
+  @@map("idempotency_state")
+}
+
+/// The memory of one keyed write request of one caller (feature 002).
+model IdempotencyRecord {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  /// merchant:<uuid> or operator.
+  scope          String           @db.VarChar(64)
+  key            String           @db.VarChar(255)
+  /// SHA-256 hex of method, path and canonical body.
+  fingerprint    String           @db.Char(64)
+  state          IdempotencyState
+  lockToken      String?          @map("lock_token") @db.Uuid
+  lockedAt       DateTime?        @map("locked_at") @db.Timestamptz(3)
+  responseStatus Int?             @map("response_status")
+  /// JSON text as written (TEXT keeps the key order; secrets withheld).
+  responseBody   String?          @map("response_body")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt      DateTime         @map("expires_at") @db.Timestamptz(3)
+
+  @@unique([scope, key], map: "idempotency_keys_scope_key_key")
+  @@index([expiresAt])
+  @@map("idempotency_keys")
 }

@@ -43,6 +43,18 @@
     "title": "API key revoked",
     "detail": "This API key has been revoked and can no longer be rotated."
   },
+  "IDEMPOTENCY_KEY_REQUIRED": {
+    "title": "Idempotency key required",
+    "detail": "This request must include an Idempotency-Key header, so that a retry never executes it twice."
+  },
+  "IDEMPOTENCY_KEY_MISMATCH": {
+    "title": "Idempotency key reused",
+    "detail": "This idempotency key was already used for a different request. Use a new key for a new request."
+  },
+  "IDEMPOTENCY_KEY_IN_PROGRESS": {
+    "title": "Request in progress",
+    "detail": "A request with this idempotency key is still being processed. Retry in a moment to get its result."
+  },
   "PAYLOAD_TOO_LARGE": {
     "title": "Payload too large",
     "detail": "The request body exceeds the limit of {limitKb} KB."

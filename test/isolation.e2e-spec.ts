@@ -8,6 +8,7 @@ import {
   type OnboardedMerchant,
   onboardMerchant,
 } from './support/merchants.js';
+import { PAYMENT_BODY, postPayment } from './support/payments.js';
 
 /** The parts of a Problem Details body that may legitimately differ. */
 const comparable = (res: request.Response) => ({
@@ -100,5 +101,47 @@ describe('Tenant isolation (e2e, User Story 4)', () => {
     expect(res.status).toBe(400);
     expect(res.body.code).toBe('VALIDATION_FAILED');
     expect(res.body.errors[0].path).toBe('params.id');
+  });
+
+  describe('payments', () => {
+    let bPayment: string;
+
+    beforeAll(async () => {
+      bPayment = (await postPayment(http, b.key, PAYMENT_BODY)).body
+        .id as string;
+    });
+
+    it("answers a read of B's payment exactly like an unknown id", async () => {
+      const read = (id: string) =>
+        request(http)
+          .get(`/v1/payments/${id}`)
+          .set('authorization', bearer(a.key));
+      const foreign = await read(bPayment);
+      const unknown = await read(randomUUID());
+
+      expect(foreign.status).toBe(404);
+      expect(foreign.body.code).toBe('RESOURCE_NOT_FOUND');
+      expect(comparable(foreign)).toEqual(comparable(unknown));
+    });
+
+    it("never lists B's payments for A", async () => {
+      await postPayment(http, a.key, PAYMENT_BODY);
+      const res = await request(http)
+        .get('/v1/payments?limit=100')
+        .set('authorization', bearer(a.key))
+        .expect(200);
+      const ids = (res.body.data as { id: string }[]).map((p) => p.id);
+      expect(ids.length).toBeGreaterThan(0);
+      expect(ids).not.toContain(bPayment);
+    });
+
+    it('gives A and B separate payments for the same idempotency key', async () => {
+      const k = randomUUID();
+      const fromA = await postPayment(http, a.key, PAYMENT_BODY, k);
+      const fromB = await postPayment(http, b.key, PAYMENT_BODY, k);
+      expect([fromA.status, fromB.status]).toEqual([201, 201]);
+      expect(fromB.headers['idempotent-replayed']).toBeUndefined();
+      expect(fromA.body.id).not.toBe(fromB.body.id);
+    });
   });
 });

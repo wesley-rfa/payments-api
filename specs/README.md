@@ -6,7 +6,7 @@ One folder per feature, created by `/speckit-specify` (`specs/NNN-name/` with `s
 |---|---|---|
 | 000 | project-foundation | done |
 | 001 | merchants-and-api-keys | done |
-| 002 | create-payment-with-idempotency | planned |
+| 002 | create-payment-with-idempotency | done |
 | 003 | payment-state-machine-and-fake-provider | planned |
 | 004 | outbox-and-domain-events | planned |
 | 005 | merchant-webhooks-with-retries | planned |

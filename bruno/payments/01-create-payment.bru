@@ -1,0 +1,47 @@
+meta {
+  name: Create a payment
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/v1/payments
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+headers {
+  Idempotency-Key: {{paymentKey}}
+}
+
+body:json {
+  {
+    "amount": 1050,
+    "currency": "BRL",
+    "description": "Order 1001",
+    "metadata": { "orderId": "1001" }
+  }
+}
+
+script:pre-request {
+  // A new idempotency key for every run of the collection.
+  bru.setVar("paymentKey", `order-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+}
+
+script:post-response {
+  bru.setVar("paymentId", res.body.id);
+}
+
+assert {
+  res.status: eq 201
+  res.body.status: eq pending
+  res.body.amount: eq 1050
+}
+
+docs {
+  Amounts are integer minor units: 1050 BRL is R$ 10,50. The Idempotency-Key header is required.
+}

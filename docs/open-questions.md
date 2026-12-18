@@ -52,3 +52,21 @@ Product or ownership questions the agent must not decide alone. Add the answer a
 - **Question:** When one client address has failed authentication too often, should a valid key sent from that address still be accepted?
 - **Current behavior (001):** No. The address is blocked for the rest of the minute, whatever the key, so the limit cannot be bypassed by mixing in a valid key. Behind a shared network (NAT), one misbehaving client can therefore block others at the same address for up to a minute.
 - **Status:** open
+
+## 9. Accepted currencies and amount limits
+
+- **Question:** Which currencies should payments accept, and are there minimum or maximum amounts per currency (some providers require at least 0.50)?
+- **Current behavior (002):** `BRL`, `USD`, `EUR` (two decimal places), any amount from 1 minor unit up to a technical bound of 999,999,999,999.
+- **Status:** open
+
+## 10. Replaying responses that contain a secret
+
+- **Question:** A client whose key creation or rotation timed out retries with the same idempotency key. The replay cannot contain the new secret, because only hashes of keys are stored. Is that acceptable, or should the platform keep the secret (encrypted, for a short time) so the retry can deliver it?
+- **Current behavior (002):** The replay returns the new key's id and hint with `key: null`. The client can rotate or create a key again. A client that rotated the very key it authenticates with and lost the answer is locked out (see question 7).
+- **Status:** open
+
+## 11. Payment description, metadata and retention limits
+
+- **Question:** Are these limits right for merchants: description up to 255 characters; metadata up to 20 keys, keys up to 40 and values up to 500 characters; replays remembered for 24 hours?
+- **Current behavior (002):** These are technical bounds chosen to keep rows small (decisions in `docs/decisions.md`), not business rules.
+- **Status:** open

@@ -1,0 +1,38 @@
+meta {
+  name: Retry the same payment (replay)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/v1/payments
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+headers {
+  Idempotency-Key: {{paymentKey}}
+}
+
+body:json {
+  {
+    "currency": "BRL",
+    "amount": 1050,
+    "metadata": { "orderId": "1001" },
+    "description": "Order 1001"
+  }
+}
+
+assert {
+  res.status: eq 201
+  res.headers['idempotent-replayed']: eq "true"
+  res.body.id: eq {{paymentId}}
+}
+
+docs {
+  Same key and same body (field order does not matter): the first answer is replayed and no second payment is created.
+}
