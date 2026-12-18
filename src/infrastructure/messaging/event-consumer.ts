@@ -24,6 +24,8 @@ import {
 
 /** How long shutdown waits for messages being handled (research R8). */
 export const CONSUMER_SHUTDOWN_WAIT_MS = 2_000;
+/** How long a failed message waits for its republish to be confirmed before it is requeued. */
+export const REPUBLISH_CONFIRM_TIMEOUT_MS = 5_000;
 export const ATTEMPT_HEADER = 'x-attempt';
 export const ERROR_HEADER = 'x-error';
 
@@ -111,7 +113,20 @@ export abstract class EventConsumer
         this.consumerTag = consumerTag;
       },
     });
-    this.unsubscribe = this.connection.onConnected(() => this.channel?.get());
+    // A failed subscribe after a reconnect must not leave the consumer idle
+    // until the next disconnect: keep trying with the channel's backoff.
+    this.unsubscribe = this.connection.onConnected(() =>
+      this.channel?.get().then(
+        () => undefined,
+        (error: unknown) => {
+          this.logger.warn({
+            msg: 'Consumer could not subscribe; retrying',
+            error: errorText(error),
+          });
+          this.channel?.scheduleReopen();
+        },
+      ),
+    );
   }
 
   /**
@@ -201,11 +216,16 @@ export abstract class EventConsumer
       route.to === 'retry' ? retryQueue(name) : deadLetterQueue(name);
     try {
       await new Promise<void>((resolve, reject) => {
-        channel.sendToQueue(queue, message.content, options, (err: unknown) =>
-          err
-            ? reject(err instanceof Error ? err : new Error('republish failed'))
-            : resolve(),
+        const timer = setTimeout(
+          () => reject(new Error('no confirm in time')),
+          REPUBLISH_CONFIRM_TIMEOUT_MS,
         );
+        channel.sendToQueue(queue, message.content, options, (err: unknown) => {
+          clearTimeout(timer);
+          if (err)
+            reject(err instanceof Error ? err : new Error('republish failed'));
+          else resolve();
+        });
       });
       channel.ack(message);
       if (route.to === 'dlq') {

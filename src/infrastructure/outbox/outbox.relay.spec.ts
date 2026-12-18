@@ -183,6 +183,42 @@ describe('OutboxRelay lifecycle', () => {
     await relay.beforeApplicationShutdown();
   });
 
+  it('backs off while the broker does not confirm, and resets once it does', async () => {
+    vi.useFakeTimers();
+    const rows = Array.from({ length: 100 }, (_, i) => row(`r${i}`));
+    const unknown = (events: readonly OutgoingEvent[]) =>
+      events.map((e) => ({
+        id: e.id,
+        status: 'unknown' as const,
+        error: 'no confirm in time',
+      }));
+    const { relay, outbox, publisher } = setup({ rows, outcomes: unknown });
+    relay.onApplicationBootstrap();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(outbox.claim).toHaveBeenCalledTimes(1);
+    // A full batch that was not confirmed does not run again at once.
+    await vi.advanceTimersByTimeAsync(999);
+    expect(outbox.claim).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1); // 500 × 2
+    expect(outbox.claim).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(outbox.claim).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1); // 500 × 4
+    expect(outbox.claim).toHaveBeenCalledTimes(3);
+    // The broker answers again: back to the poll interval.
+    publisher.publish.mockImplementation((events: readonly OutgoingEvent[]) =>
+      Promise.resolve(
+        events.map((e) => ({ id: e.id, status: 'confirmed' as const })),
+      ),
+    );
+    outbox.claim.mockResolvedValue([row('x')]);
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(outbox.claim).toHaveBeenCalledTimes(4);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(outbox.claim).toHaveBeenCalledTimes(5);
+    await relay.beforeApplicationShutdown();
+  });
+
   it('shutdown waits at most 2 s for a stuck round', async () => {
     vi.useFakeTimers();
     const { relay, publisher, outbox } = setup({ rows: [row('a')] });

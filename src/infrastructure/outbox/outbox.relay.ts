@@ -40,6 +40,8 @@ export class OutboxRelay
   private timer: NodeJS.Timeout | null = null;
   private round: Promise<RoundResult> | null = null;
   private stopped = false;
+  /** Rounds in a row that ended with unconfirmed events: drives the idle backoff. */
+  private unknownStreak = 0;
 
   constructor(
     private readonly outbox: OutboxRepository,
@@ -63,10 +65,28 @@ export class OutboxRelay
       this.round = this.runOnce();
       void this.round.then((result) => {
         this.round = null;
-        const full = result.claimed >= this.config.get('OUTBOX_BATCH_SIZE');
-        this.schedule(full ? 0 : this.config.get('OUTBOX_POLL_INTERVAL_MS'));
+        this.schedule(this.nextDelay(result));
       });
     }, delayMs);
+  }
+
+  /**
+   * Right away after a full batch that all went out; after the poll interval
+   * normally; with a growing delay while the broker does not answer, so a
+   * slow or broken broker gets neither a hot loop nor a storm of copies (FR-004).
+   */
+  private nextDelay(result: RoundResult): number {
+    const poll = this.config.get('OUTBOX_POLL_INTERVAL_MS');
+    if (result.released > 0) {
+      this.unknownStreak += 1;
+      return Math.min(
+        poll * 2 ** this.unknownStreak,
+        this.config.get('OUTBOX_MAX_BACKOFF_MS'),
+      );
+    }
+    this.unknownStreak = 0;
+    const full = result.claimed >= this.config.get('OUTBOX_BATCH_SIZE');
+    return full && result.published === result.claimed ? 0 : poll;
   }
 
   /** One round. Never throws: a failed round is logged and the next one tries again. */

@@ -55,7 +55,7 @@ export class PaymentSummaryRepository {
         count: bigint;
         amount: bigint;
       }[]
-    >`SELECT currency, status::text AS status, count(*) AS count, sum(amount) AS amount
+    >`SELECT currency, status::text AS status, count(*) AS count, sum(amount)::bigint AS amount
       FROM payment_summary_entries
       WHERE merchant_id = ${merchantId}::uuid
       GROUP BY currency, status

@@ -127,6 +127,15 @@ describe('Payment summary (e2e, feature 004)', () => {
   });
 
   it('SC-005: delivering every event three more times changes nothing', async () => {
+    // The sequence guard alone would hide extra copies, so also prove the
+    // inbox: the effect runs once per event id.
+    const handle = vi.spyOn(
+      app.get(PaymentSummaryConsumer) as unknown as {
+        handle: (event: EventEnvelope) => Promise<void>;
+      },
+      'handle',
+    );
+    onTestFinished(() => handle.mockRestore());
     const { key } = await onboardMerchant(http);
     const id = await pay(key, 1_234, 'BRL');
     expect((await confirmWith(http, key, id, 'pm_test_success')).status).toBe(
@@ -155,6 +164,12 @@ describe('Payment summary (e2e, feature 004)', () => {
       row('BRL', 'captured', 1, 1_234),
       row('USD', 'pending', 1, 1),
     ]);
+    const handled = handle.mock.calls
+      .map(([event]) => event)
+      .filter((event) => event.paymentId === id)
+      .map((event) => event.id);
+    expect(handled).toHaveLength(3);
+    expect(new Set(handled).size).toBe(3);
   });
 
   /** A payment event as the relay would publish it, for a payment only the summary sees. */

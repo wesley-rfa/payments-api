@@ -439,7 +439,8 @@ One entry per relevant decision: context, decision, alternatives, consequence. N
   2. publishes them with `mandatory: true` on a confirm channel;
   3. marks the confirmed ones as published. A broker "no" (nack, or no queue for the message) counts an attempt and waits 1 s, then 2 s, 4 s… up to 60 s. An unknown result (timeout, lost connection) only releases the lease, without counting an attempt.
 - **Alternatives:** Hold `FOR UPDATE` during the publish (a slow broker holds database locks); a separate relay process (one more thing to deploy; the lease already makes many relays safe); polling with `LISTEN/NOTIFY` (faster, but more code for a few hundred milliseconds).
-- **Consequence:** If the broker is down, events wait in the table and leave when it returns, in order per payment. A crash between publish and "mark as published" sends the event twice, which consumers handle.
+- **When the broker does not answer:** the next round waits twice as long each time (500 ms, 1 s, 2 s… up to 60 s), so a slow or broken broker gets neither a busy loop nor a pile of copies.
+- **Consequence:** If the broker is down, events wait in the table and leave when it returns. Order is not guaranteed (two relays, retries, backoff): consumers use `sequence` (decision 048). A crash between publish and "mark as published" sends the event twice, which consumers handle.
 
 ## 051 — Retry queue and dead-letter queue for each consumer
 

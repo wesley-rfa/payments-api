@@ -209,13 +209,22 @@ describe('Transactional outbox (e2e, feature 004)', () => {
     // Stop the app's own relay: only the two instances below may publish.
     await app.get(OutboxRelay).beforeApplicationShutdown();
     const connection = app.get(RabbitMqConnection);
-    const relay = () =>
-      new OutboxRelay(
+    const publishers: EventPublisher[] = [];
+    const relay = () => {
+      const publisher = new EventPublisher(connection);
+      publishers.push(publisher);
+      return new OutboxRelay(
         app.get(OutboxRepository),
-        new EventPublisher(connection),
+        publisher,
         connection,
         app.get(AppConfigService),
       );
+    };
+    onTestFinished(() =>
+      Promise.all(publishers.map((p) => p.onApplicationShutdown())).then(
+        () => undefined,
+      ),
+    );
     const [a, b] = [relay(), relay()];
     const ids = new Set(
       (

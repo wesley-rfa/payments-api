@@ -3,7 +3,12 @@ import type { AppConfigService } from '../../config/app-config.service.js';
 import type { EventEnvelope } from '../../shared/events/event-envelope.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import type { RabbitMqConnection } from '../rabbitmq/rabbitmq.connection.js';
-import { attemptOf, EventConsumer, routeFailure } from './event-consumer.js';
+import {
+  attemptOf,
+  EventConsumer,
+  REPUBLISH_CONFIRM_TIMEOUT_MS,
+  routeFailure,
+} from './event-consumer.js';
 import { FakeChannel } from './testing/fake-channel.spec-helper.js';
 
 const envelope = {
@@ -235,6 +240,56 @@ describe('EventConsumer', () => {
     await run(m, new Error('message nacked'));
     expect(channel.ack).not.toHaveBeenCalled();
     expect(channel.nack).toHaveBeenCalledWith(m, false, true);
+  });
+
+  it('requeues a failed message when the republish is never confirmed', async () => {
+    const { channel, consumer } = await setup();
+    consumer.failWith = new Error('bug');
+    const deliver = channel.consume.mock.calls[0]![1] as (
+      m: ConsumeMessage,
+    ) => void;
+    vi.useFakeTimers();
+    try {
+      const m = message();
+      deliver(m);
+      await vi.waitFor(() => expect(channel.sent).toHaveLength(1));
+      await vi.advanceTimersByTimeAsync(REPUBLISH_CONFIRM_TIMEOUT_MS);
+      expect(channel.nack).toHaveBeenCalledWith(m, false, true);
+      expect(channel.ack).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps trying to subscribe when setup fails after a reconnect', async () => {
+    const channel = new FakeChannel();
+    channel.prefetch.mockRejectedValueOnce(new Error('broker busy'));
+    let reconnect: () => unknown = () => undefined;
+    const connection = {
+      channelModel: {
+        createConfirmChannel: vi.fn().mockResolvedValue(channel),
+      },
+      onConnected: vi.fn((listener: () => unknown) => {
+        reconnect = listener;
+        return () => undefined;
+      }),
+    } as unknown as RabbitMqConnection;
+    const prisma = { $transaction: vi.fn() } as unknown as PrismaService;
+    const consumer = new TestConsumer(prisma, connection, {
+      get: (key: string) =>
+        ({ EVENT_CONSUMERS_ENABLED: true, CONSUMER_PREFETCH: 2 })[key],
+    } as unknown as AppConfigService);
+    vi.useFakeTimers();
+    try {
+      consumer.onApplicationBootstrap();
+      await reconnect();
+      expect(channel.consume).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(channel.consume).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+      await consumer.beforeApplicationShutdown();
+    }
   });
 
   it('on shutdown cancels the subscription and closes the channel', async () => {
