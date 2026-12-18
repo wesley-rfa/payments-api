@@ -1,0 +1,37 @@
+{
+  "invalid_type": "deve ser do tipo {expected}",
+  "too_small": {
+    "string": {
+      "one": "deve ter pelo menos {count} caractere",
+      "other": "deve ter pelo menos {count} caracteres"
+    },
+    "number": "deve ser no mínimo {minimum}",
+    "array": {
+      "one": "deve ter pelo menos {count} item",
+      "other": "deve ter pelo menos {count} itens"
+    }
+  },
+  "too_big": {
+    "string": {
+      "one": "deve ter no máximo {count} caractere",
+      "other": "deve ter no máximo {count} caracteres"
+    },
+    "number": "deve ser no máximo {maximum}",
+    "array": {
+      "one": "deve ter no máximo {count} item",
+      "other": "deve ter no máximo {count} itens"
+    }
+  },
+  "invalid_format": {
+    "email": "deve ser um e-mail válido",
+    "url": "deve ser uma URL válida",
+    "uuid": "deve ser um UUID válido",
+    "regex": "tem um formato inválido",
+    "datetime": "deve ser uma data e hora ISO 8601 válida"
+  },
+  "invalid_value": "tem um valor que não é permitido",
+  "unrecognized_keys": "não é um campo permitido",
+  "not_multiple_of": "deve ser múltiplo de {divisor}",
+  "invalid_union": "não corresponde a nenhum formato permitido",
+  "custom": "é inválido"
+}
