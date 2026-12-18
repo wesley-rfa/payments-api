@@ -49,8 +49,13 @@ describe('Concurrent refunds (e2e, User Story 2)', () => {
         ...Array<number>(10).fill(201),
         ...Array<number>(10).fill(409),
       ]);
+      // Nothing left: the refundable amount is 0, or, once the last refund
+      // finished, the payment is already refunded.
       for (const res of answers.filter((r) => r.status === 409)) {
-        expect(res.body.code).toBe('REFUND_EXCEEDS_REFUNDABLE');
+        expect([
+          'REFUND_EXCEEDS_REFUNDABLE',
+          'PAYMENT_INVALID_TRANSITION',
+        ]).toContain(res.body.code);
       }
       const payment = await prisma.payment.findUniqueOrThrow({
         where: { id },
