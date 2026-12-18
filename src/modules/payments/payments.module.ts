@@ -6,9 +6,14 @@ import { CancelPayment, CapturePayment } from './application/settle-payment.js';
 import { GetPayment } from './application/get-payment.js';
 import { ListPaymentEvents } from './application/list-payment-events.js';
 import { ListPayments } from './application/list-payments.js';
-import { PaymentProvider, PaymentRepository } from './domain/ports.js';
+import {
+  PaymentProvider,
+  PaymentRepository,
+  RefundRepository,
+} from './domain/ports.js';
 import { PaymentsController } from './http/payments.controller.js';
 import { PrismaPaymentRepository } from './infrastructure/prisma-payment.repository.js';
+import { PrismaRefundRepository } from './infrastructure/prisma-refund.repository.js';
 import { ProviderClient } from './infrastructure/provider-client.js';
 
 @Module({
@@ -24,6 +29,7 @@ import { ProviderClient } from './infrastructure/provider-client.js';
     ListPaymentEvents,
     { provide: PaymentRepository, useClass: PrismaPaymentRepository },
     { provide: PaymentProvider, useClass: ProviderClient },
+    { provide: RefundRepository, useClass: PrismaRefundRepository },
   ],
 })
 export class PaymentsModule {}

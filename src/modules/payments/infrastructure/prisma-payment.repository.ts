@@ -56,14 +56,14 @@ export const toPaymentEvent = (row: PaymentEventRow): PaymentEvent => ({
   sequence: row.sequence,
 });
 
-type Tx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
+export type Tx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
 
 /**
  * Records the domain event of a history entry in the outbox, in the caller's
  * transaction: the change, its history and its event commit together or not at
  * all (feature 004, research R1). The relay publishes it later.
  */
-async function recordEvent(
+export async function recordEvent(
   tx: Tx,
   payment: Payment,
   entry: NewPaymentEvent,
@@ -107,6 +107,81 @@ export const toPayment = (row: PaymentRow): Payment => ({
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
 });
+
+/**
+ * Runs `work` in one transaction holding the payment's row lock (feature 003,
+ * research R2), with the transaction for other writes that must commit with
+ * the transition, such as a refund's (feature 006).
+ */
+export async function inPaymentLock<T>(
+  prisma: PrismaService,
+  merchantId: string,
+  id: string,
+  work: (tx: Tx, locked: LockedPayment | null) => Promise<T>,
+): Promise<T> {
+  const { maxWait, timeout, lockTimeoutMs } = TRANSITION_TRANSACTION_OPTIONS;
+  try {
+    return await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT set_config('lock_timeout', ${`${lockTimeoutMs}ms`}, true)`;
+        // Concurrent transitions of one payment wait here, then read the
+        // state the previous one left (research R2).
+        const locked = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM payments
+          WHERE id = ${id}::uuid AND merchant_id = ${merchantId}::uuid
+          FOR UPDATE`;
+        if (locked.length === 0) return work(tx, null);
+        const current = toPayment(
+          await tx.payment.findUniqueOrThrow({ where: { id } }),
+        );
+        return work(tx, {
+          payment: current,
+          apply: async ({ changes, event }) => {
+            const { refundedAmount, ...rest } = changes;
+            const updated = await tx.payment.update({
+              where: { id },
+              data: {
+                ...rest,
+                ...(refundedAmount === undefined
+                  ? {}
+                  : { refundedAmount: BigInt(refundedAmount) }),
+              },
+            });
+            // The row lock serializes this payment's transitions, so the
+            // next number is free (feature 004, research R2).
+            const last = await tx.paymentEvent.aggregate({
+              where: { paymentId: id },
+              _max: { sequence: true },
+            });
+            const sequence = (last._max.sequence ?? 0) + 1;
+            await tx.paymentEvent.create({
+              data: {
+                paymentId: id,
+                merchantId,
+                sequence,
+                ...event,
+                amount: event.amount === null ? null : BigInt(event.amount),
+              },
+            });
+            const payment = toPayment(updated);
+            await recordEvent(tx, payment, event, sequence);
+            return payment;
+          },
+        });
+      },
+      { maxWait, timeout },
+    );
+  } catch (error) {
+    if (isBusyError(error)) {
+      throw new AppException(
+        'SERVICE_UNAVAILABLE',
+        {},
+        { cause: error, retryAfterSeconds: 1 },
+      );
+    }
+    throw error;
+  }
+}
 
 @Injectable()
 export class PrismaPaymentRepository extends PaymentRepository {
@@ -175,73 +250,14 @@ export class PrismaPaymentRepository extends PaymentRepository {
     return rows.map(toPayment);
   }
 
-  async withLocked<T>(
+  withLocked<T>(
     merchantId: string,
     id: string,
     work: (locked: LockedPayment | null) => Promise<T>,
   ): Promise<T> {
-    const { maxWait, timeout, lockTimeoutMs } = TRANSITION_TRANSACTION_OPTIONS;
-    try {
-      return await this.prisma.$transaction(
-        async (tx) => {
-          await tx.$queryRaw`SELECT set_config('lock_timeout', ${`${lockTimeoutMs}ms`}, true)`;
-          // Concurrent transitions of one payment wait here, then read the
-          // state the previous one left (research R2).
-          const locked = await tx.$queryRaw<{ id: string }[]>`
-            SELECT id FROM payments
-            WHERE id = ${id}::uuid AND merchant_id = ${merchantId}::uuid
-            FOR UPDATE`;
-          if (locked.length === 0) return work(null);
-          const current = toPayment(
-            await tx.payment.findUniqueOrThrow({ where: { id } }),
-          );
-          return work({
-            payment: current,
-            apply: async ({ changes, event }) => {
-              const { refundedAmount, ...rest } = changes;
-              const updated = await tx.payment.update({
-                where: { id },
-                data: {
-                  ...rest,
-                  ...(refundedAmount === undefined
-                    ? {}
-                    : { refundedAmount: BigInt(refundedAmount) }),
-                },
-              });
-              // The row lock serializes this payment's transitions, so the
-              // next number is free (feature 004, research R2).
-              const last = await tx.paymentEvent.aggregate({
-                where: { paymentId: id },
-                _max: { sequence: true },
-              });
-              const sequence = (last._max.sequence ?? 0) + 1;
-              await tx.paymentEvent.create({
-                data: {
-                  paymentId: id,
-                  merchantId,
-                  sequence,
-                  ...event,
-                  amount: event.amount === null ? null : BigInt(event.amount),
-                },
-              });
-              const payment = toPayment(updated);
-              await recordEvent(tx, payment, event, sequence);
-              return payment;
-            },
-          });
-        },
-        { maxWait, timeout },
-      );
-    } catch (error) {
-      if (isBusyError(error)) {
-        throw new AppException(
-          'SERVICE_UNAVAILABLE',
-          {},
-          { cause: error, retryAfterSeconds: 1 },
-        );
-      }
-      throw error;
-    }
+    return inPaymentLock(this.prisma, merchantId, id, (_tx, locked) =>
+      work(locked),
+    );
   }
 
   async listEvents(
