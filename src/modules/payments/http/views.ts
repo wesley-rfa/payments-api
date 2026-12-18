@@ -17,6 +17,8 @@ export interface PaymentEventView {
   fromStatus: string | null;
   toStatus: string;
   failureCode: string | null;
+  refundId: string | null;
+  amount: number | null;
   occurredAt: string;
 }
 
@@ -26,5 +28,7 @@ export const toPaymentEventView = (event: PaymentEvent): PaymentEventView => ({
   fromStatus: event.fromStatus,
   toStatus: event.toStatus,
   failureCode: event.failureCode,
+  refundId: event.refundId,
+  amount: event.amount,
   occurredAt: event.occurredAt.toISOString(),
 });

@@ -2,7 +2,7 @@ import type { FailureCode, Payment, PaymentStatus } from './payment.js';
 import type { NewPaymentEvent } from './payment-event.js';
 
 /** What a merchant can ask a payment to do. */
-export type PaymentAction = 'confirm' | 'capture' | 'cancel';
+export type PaymentAction = 'confirm' | 'capture' | 'cancel' | 'refund';
 
 /**
  * The only allowed changes (research R1). `confirm` ends in `authorized` or
@@ -13,6 +13,7 @@ const ALLOWED_FROM: Readonly<Record<PaymentAction, readonly PaymentStatus[]>> =
     confirm: ['pending'],
     capture: ['authorized'],
     cancel: ['pending', 'authorized'],
+    refund: ['captured'],
   };
 
 /** The action is not allowed from the payment's current status. */
@@ -58,7 +59,9 @@ export type TransitionOutcome =
       paymentMethod: string;
     }
   | { action: 'capture' }
-  | { action: 'cancel' };
+  | { action: 'cancel' }
+  /** A refund the provider confirmed (feature 006). */
+  | { action: 'refund'; refundId: string; amount: number };
 
 export type PaymentChanges = Partial<
   Pick<
@@ -71,6 +74,8 @@ export type PaymentChanges = Partial<
     | 'capturedAt'
     | 'failedAt'
     | 'canceledAt'
+    | 'refundedAmount'
+    | 'refundedAt'
   >
 >;
 
@@ -84,7 +89,7 @@ export interface Transition {
  * fields to update and the history entry to insert, in the same transaction.
  */
 export function transition(
-  payment: Pick<Payment, 'status'>,
+  payment: Pick<Payment, 'status' | 'amount' | 'refundedAmount'>,
   outcome: TransitionOutcome,
   now: Date,
 ): Transition {
@@ -98,6 +103,8 @@ export function transition(
     fromStatus: from,
     toStatus,
     failureCode,
+    refundId: null,
+    amount: null,
     occurredAt: now,
   });
 
@@ -132,6 +139,26 @@ export function transition(
         changes: { status: 'canceled', canceledAt: now },
         event: event('canceled'),
       };
+    case 'refund': {
+      const refunded = payment.refundedAmount + outcome.amount;
+      if (outcome.amount <= 0 || refunded > payment.amount) {
+        throw new RangeError('A refund cannot exceed the captured amount');
+      }
+      const full = refunded === payment.amount;
+      // A partial refund keeps the payment captured; its history entry is
+      // still `refunded`, so every refund is visible in the history.
+      return {
+        changes: full
+          ? { refundedAmount: refunded, status: 'refunded', refundedAt: now }
+          : { refundedAmount: refunded },
+        event: {
+          ...event(full ? 'refunded' : 'captured'),
+          type: 'refunded',
+          refundId: outcome.refundId,
+          amount: outcome.amount,
+        },
+      };
+    }
   }
 }
 
@@ -157,4 +184,13 @@ export function replayStatus(
     status = entry.toStatus;
   }
   return status;
+}
+
+/** The refunded amount a history leads to (SC-004 of feature 006). */
+export function replayRefundedAmount(
+  events: readonly Pick<NewPaymentEvent, 'type' | 'amount'>[],
+): number {
+  return events
+    .filter((entry) => entry.type === 'refunded')
+    .reduce((sum, entry) => sum + (entry.amount ?? 0), 0);
 }

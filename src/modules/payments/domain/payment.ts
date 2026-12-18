@@ -27,6 +27,9 @@ export interface Payment {
   capturedAt: Date | null;
   failedAt: Date | null;
   canceledAt: Date | null;
+  /** Sum of succeeded refunds, in minor units (feature 006). */
+  refundedAmount: number;
+  refundedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -40,6 +43,8 @@ export const NOT_YET_PROCESSED = {
   capturedAt: null,
   failedAt: null,
   canceledAt: null,
+  refundedAmount: 0,
+  refundedAt: null,
 } as const satisfies Partial<Payment>;
 
 /** What a merchant asks for; omitted fields are normalized by `newPayment`. */

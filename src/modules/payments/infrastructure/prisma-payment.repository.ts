@@ -50,6 +50,8 @@ export const toPaymentEvent = (row: PaymentEventRow): PaymentEvent => ({
   fromStatus: row.fromStatus,
   toStatus: row.toStatus,
   failureCode: row.failureCode as FailureCode | null,
+  refundId: row.refundId,
+  amount: row.amount === null ? null : Number(row.amount),
   occurredAt: row.occurredAt,
   sequence: row.sequence,
 });
@@ -100,6 +102,8 @@ export const toPayment = (row: PaymentRow): Payment => ({
   capturedAt: row.capturedAt,
   failedAt: row.failedAt,
   canceledAt: row.canceledAt,
+  refundedAmount: Number(row.refundedAmount),
+  refundedAt: row.refundedAt,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
 });
@@ -194,9 +198,15 @@ export class PrismaPaymentRepository extends PaymentRepository {
           return work({
             payment: current,
             apply: async ({ changes, event }) => {
+              const { refundedAmount, ...rest } = changes;
               const updated = await tx.payment.update({
                 where: { id },
-                data: changes,
+                data: {
+                  ...rest,
+                  ...(refundedAmount === undefined
+                    ? {}
+                    : { refundedAmount: BigInt(refundedAmount) }),
+                },
               });
               // The row lock serializes this payment's transitions, so the
               // next number is free (feature 004, research R2).
@@ -206,7 +216,13 @@ export class PrismaPaymentRepository extends PaymentRepository {
               });
               const sequence = (last._max.sequence ?? 0) + 1;
               await tx.paymentEvent.create({
-                data: { paymentId: id, merchantId, sequence, ...event },
+                data: {
+                  paymentId: id,
+                  merchantId,
+                  sequence,
+                  ...event,
+                  amount: event.amount === null ? null : BigInt(event.amount),
+                },
               });
               const payment = toPayment(updated);
               await recordEvent(tx, payment, event, sequence);

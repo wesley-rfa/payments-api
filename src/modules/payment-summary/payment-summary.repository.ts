@@ -29,11 +29,13 @@ export class PaymentSummaryRepository {
   ): Promise<void> {
     const changed = await tx.$executeRaw`
       INSERT INTO payment_summary_entries
-        (payment_id, merchant_id, currency, amount, status, sequence, updated_at)
+        (payment_id, merchant_id, currency, amount, status, refunded_amount, sequence, updated_at)
       VALUES (${entry.paymentId}::uuid, ${entry.merchantId}::uuid, ${entry.currency},
-              ${entry.amount}::bigint, ${entry.status}::payment_status, ${entry.sequence}, now())
+              ${entry.amount}::bigint, ${entry.status}::payment_status,
+              ${entry.refundedAmount}::bigint, ${entry.sequence}, now())
       ON CONFLICT (payment_id) DO UPDATE
       SET status = EXCLUDED.status, sequence = EXCLUDED.sequence, amount = EXCLUDED.amount,
+          refunded_amount = EXCLUDED.refunded_amount,
           currency = EXCLUDED.currency, updated_at = EXCLUDED.updated_at
       WHERE payment_summary_entries.sequence < EXCLUDED.sequence
         AND payment_summary_entries.merchant_id = EXCLUDED.merchant_id`;

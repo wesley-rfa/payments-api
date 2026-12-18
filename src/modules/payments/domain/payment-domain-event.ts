@@ -14,6 +14,7 @@ export const PAYMENT_DOMAIN_EVENT_TYPES: readonly PaymentDomainEventType[] = [
   'payment.failed',
   'payment.captured',
   'payment.canceled',
+  'payment.refunded',
 ];
 
 /** The part of the envelope specific to payment events. */

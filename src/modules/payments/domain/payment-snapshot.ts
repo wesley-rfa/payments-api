@@ -18,6 +18,9 @@ export interface PaymentSnapshot {
   capturedAt: string | null;
   failedAt: string | null;
   canceledAt: string | null;
+  /** Sum of succeeded refunds (feature 006). */
+  refundedAmount: number;
+  refundedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -37,6 +40,8 @@ export const toPaymentSnapshot = (payment: Payment): PaymentSnapshot => ({
   capturedAt: iso(payment.capturedAt),
   failedAt: iso(payment.failedAt),
   canceledAt: iso(payment.canceledAt),
+  refundedAmount: payment.refundedAmount,
+  refundedAt: iso(payment.refundedAt),
   createdAt: payment.createdAt.toISOString(),
   updatedAt: payment.updatedAt.toISOString(),
 });
