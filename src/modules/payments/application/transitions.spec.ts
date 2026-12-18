@@ -8,6 +8,7 @@ import {
 } from '../domain/ports.js';
 import { MemoryPayments } from '../testing/memory-payments.spec-helper.js';
 import { ConfirmPayment } from './confirm-payment.js';
+import { CancelPayment, CapturePayment } from './settle-payment.js';
 
 class StubProvider extends PaymentProvider {
   authorize = vi.fn<PaymentProvider['authorize']>();
@@ -147,5 +148,107 @@ describe('ConfirmPayment', () => {
         'pm_test_success',
       ),
     ).rejects.toBeInstanceOf(ProviderRejectedError);
+  });
+});
+
+describe('CapturePayment and CancelPayment', () => {
+  async function authorized() {
+    const ctx = await setup();
+    ctx.provider.authorize.mockResolvedValue(AUTHORIZED);
+    await new ConfirmPayment(ctx.payments, ctx.provider).execute(
+      'm1',
+      ctx.payment.id,
+      'pm_test_success',
+    );
+    return ctx;
+  }
+
+  it('captures an authorized payment', async () => {
+    const { payments, provider, payment } = await authorized();
+    const captured = await new CapturePayment(payments, provider).execute(
+      'm1',
+      payment.id,
+    );
+    expect(captured).toMatchObject({
+      status: 'captured',
+      capturedAt: expect.any(Date),
+    });
+    expect(provider.capture).toHaveBeenCalledWith({
+      id: payment.id,
+      amount: 1050,
+      currency: 'BRL',
+    });
+    expect(payments.events.map((e) => e.type)).toEqual([
+      'created',
+      'authorized',
+      'captured',
+    ]);
+  });
+
+  it('cancels an authorized payment and voids it at the provider', async () => {
+    const { payments, provider, payment } = await authorized();
+    const canceled = await new CancelPayment(payments, provider).execute(
+      'm1',
+      payment.id,
+    );
+    expect(canceled).toMatchObject({
+      status: 'canceled',
+      canceledAt: expect.any(Date),
+    });
+    expect(provider.void).toHaveBeenCalledTimes(1);
+  });
+
+  it('voids at the provider when canceling a pending payment too (FR-008)', async () => {
+    const { payments, provider, payment } = await setup();
+    await new CancelPayment(payments, provider).execute('m1', payment.id);
+    expect(provider.void).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses to capture a pending payment without calling the provider', async () => {
+    const { payments, provider, payment } = await setup();
+    const error = await errorOf(
+      new CapturePayment(payments, provider).execute('m1', payment.id),
+    );
+    expect(error).toMatchObject({
+      code: 'PAYMENT_INVALID_TRANSITION',
+      params: { currentStatus: 'pending', action: 'capture' },
+    });
+    expect(provider.capture).not.toHaveBeenCalled();
+  });
+
+  it('refuses to cancel a captured payment', async () => {
+    const { payments, provider, payment } = await authorized();
+    await new CapturePayment(payments, provider).execute('m1', payment.id);
+    const error = await errorOf(
+      new CancelPayment(payments, provider).execute('m1', payment.id),
+    );
+    expect(error).toMatchObject({
+      code: 'PAYMENT_INVALID_TRANSITION',
+      params: { currentStatus: 'captured', action: 'cancel' },
+    });
+    expect(provider.void).not.toHaveBeenCalled();
+  });
+
+  it('keeps the payment authorized when the capture times out', async () => {
+    const { payments, provider, payment } = await authorized();
+    provider.capture.mockRejectedValueOnce(
+      new ProviderUnavailableError('timeout'),
+    );
+    const error = await errorOf(
+      new CapturePayment(payments, provider).execute('m1', payment.id),
+    );
+    expect(error).toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
+    expect((await payments.findById('m1', payment.id))!.status).toBe(
+      'authorized',
+    );
+  });
+
+  it('answers 404 for another merchant’s payment', async () => {
+    const { payments, provider, payment } = await setup();
+    const error = await errorOf(
+      new CancelPayment(payments, provider).execute('m2', payment.id),
+    );
+    expect(error).toMatchObject({ code: 'RESOURCE_NOT_FOUND' });
+    expect(provider.void).not.toHaveBeenCalled();
   });
 });

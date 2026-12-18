@@ -20,6 +20,10 @@ import {
 } from '../../../shared/pagination/cursor.js';
 import { ConfirmPayment } from '../application/confirm-payment.js';
 import { CreatePayment } from '../application/create-payment.js';
+import {
+  CancelPayment,
+  CapturePayment,
+} from '../application/settle-payment.js';
 import { GetPayment } from '../application/get-payment.js';
 import { ListPayments } from '../application/list-payments.js';
 import {
@@ -39,6 +43,8 @@ export class PaymentsController {
     private readonly getPayment: GetPayment,
     private readonly listPayments: ListPayments,
     private readonly confirmPayment: ConfirmPayment,
+    private readonly capturePayment: CapturePayment,
+    private readonly cancelPayment: CancelPayment,
   ) {}
 
   @Post()
@@ -97,6 +103,30 @@ export class PaymentsController {
         id,
         body.paymentMethod,
       ),
+    );
+  }
+
+  @Post(':id/capture')
+  @HttpCode(200)
+  @Idempotent()
+  async capture(
+    @CurrentMerchant() caller: MerchantPrincipal,
+    @Param('id', { schema: paymentIdSchema }) id: string,
+  ): Promise<PaymentView> {
+    return toPaymentView(
+      await this.capturePayment.execute(caller.merchantId, id),
+    );
+  }
+
+  @Post(':id/cancel')
+  @HttpCode(200)
+  @Idempotent()
+  async cancel(
+    @CurrentMerchant() caller: MerchantPrincipal,
+    @Param('id', { schema: paymentIdSchema }) id: string,
+  ): Promise<PaymentView> {
+    return toPaymentView(
+      await this.cancelPayment.execute(caller.merchantId, id),
     );
   }
 }
