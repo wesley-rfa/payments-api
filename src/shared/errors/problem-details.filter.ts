@@ -157,6 +157,9 @@ export class ProblemDetailsFilter implements ExceptionFilter {
 
     // RFC 9110: a 401 must say which authentication scheme to use.
     if (code === 'UNAUTHORIZED') res.setHeader('WWW-Authenticate', 'Bearer');
+    if (exception instanceof AppException && exception.retryAfterSeconds) {
+      res.setHeader('Retry-After', String(exception.retryAfterSeconds));
+    }
     res
       .status(status)
       .setHeader('Content-Type', `${PROBLEM_CONTENT_TYPE}; charset=utf-8`)

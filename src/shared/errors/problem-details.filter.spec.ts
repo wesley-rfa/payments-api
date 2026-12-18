@@ -125,6 +125,42 @@ describe('ProblemDetailsFilter', () => {
     );
   });
 
+  it('sets Retry-After only when the exception asks for it', () => {
+    const unavailable = setup();
+    unavailable.filter.catch(
+      new AppException('PROVIDER_UNAVAILABLE', {}, { retryAfterSeconds: 1 }),
+      unavailable.host,
+    );
+    expect(unavailable.res.status).toHaveBeenCalledWith(503);
+    expect(unavailable.res.setHeader).toHaveBeenCalledWith('Retry-After', '1');
+    expect(unavailable.body().code).toBe('PROVIDER_UNAVAILABLE');
+
+    const conflict = setup();
+    conflict.filter.catch(
+      new AppException('PAYMENT_INVALID_TRANSITION', {
+        currentStatus: 'captured',
+        action: 'cancel',
+      }),
+      conflict.host,
+    );
+    expect(conflict.res.status).toHaveBeenCalledWith(409);
+    expect(conflict.res.setHeader).not.toHaveBeenCalledWith(
+      'Retry-After',
+      expect.anything(),
+    );
+  });
+
+  it('keeps the cause on an AppException', () => {
+    const cause = new Error('lock timeout');
+    expect(
+      new AppException(
+        'SERVICE_UNAVAILABLE',
+        {},
+        { cause, retryAfterSeconds: 1 },
+      ).cause,
+    ).toBe(cause);
+  });
+
   it('translates for the client locale and keeps the code', () => {
     const { filter, host, body, res } = setup({
       'accept-language': 'fr;q=0.9, pt-BR;q=0.8',

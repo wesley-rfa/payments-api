@@ -91,7 +91,11 @@ export class PrismaApiKeyRepository extends ApiKeyRepository {
       );
     } catch (error) {
       if (isBusyError(error)) {
-        throw new AppException('SERVICE_UNAVAILABLE', {}, { cause: error });
+        throw new AppException(
+          'SERVICE_UNAVAILABLE',
+          {},
+          { cause: error, retryAfterSeconds: 1 },
+        );
       }
       throw error;
     }
