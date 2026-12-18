@@ -1,0 +1,24 @@
+meta {
+  name: Payment summary
+  type: http
+  seq: 15
+}
+
+get {
+  url: {{baseUrl}}/v1/payment-summary
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.data: isArray
+}
+
+docs {
+  Count and amount of your payments per currency and status. Built from payment events by a consumer, so it can lag a few seconds behind the requests above.
+}

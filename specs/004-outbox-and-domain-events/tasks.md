@@ -89,7 +89,7 @@
 ## Phase 7: Polish & Cross-Cutting
 
 - [X] T014 [P] Implement src/infrastructure/outbox/outbox.purge.ts (research R8) with unit tests. E2E: old published rows and old inbox rows are deleted, and unpublished rows are kept.
-- [ ] T015 [P] Add the Bruno request bruno/payments/15-payment-summary.bru, and run the collection against the compose stack.
+- [X] T015 [P] Add the Bruno request bruno/payments/15-payment-summary.bru, and run the collection against the compose stack.
 - [ ] T016 Record decisions in docs/decisions.md:
   - outbox in the same transaction, aggregate-agnostic;
   - per-payment sequence;
