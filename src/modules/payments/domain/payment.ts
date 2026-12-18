@@ -1,8 +1,8 @@
 import type { Currency } from './money.js';
 
-/** The lifecycle of feature 003; `refunded` arrives with feature 006. */
+/** The lifecycle of features 003 and 006. */
 export type PaymentStatus =
-  'pending' | 'authorized' | 'captured' | 'failed' | 'canceled';
+  'pending' | 'authorized' | 'captured' | 'failed' | 'canceled' | 'refunded';
 
 /** Why the provider declined an authorization. */
 export type FailureCode = 'card_declined' | 'insufficient_funds';

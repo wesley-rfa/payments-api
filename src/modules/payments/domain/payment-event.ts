@@ -1,7 +1,7 @@
 import type { FailureCode, PaymentStatus } from './payment.js';
 
 export type PaymentEventType =
-  'created' | 'authorized' | 'failed' | 'captured' | 'canceled';
+  'created' | 'authorized' | 'failed' | 'captured' | 'canceled' | 'refunded';
 
 /** One entry of a payment's history (FR-011). Insert-only. */
 export interface PaymentEvent {

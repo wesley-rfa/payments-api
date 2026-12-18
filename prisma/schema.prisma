@@ -25,6 +25,7 @@ model Merchant {
   outboxEvents      OutboxEvent[]
   webhookEndpoints  WebhookEndpoint[]
   webhookDeliveries WebhookDelivery[]
+  refunds           Refund[]
 
   @@map("merchants")
 }
@@ -53,6 +54,7 @@ enum PaymentStatus {
   captured
   failed
   canceled
+  refunded
 
   @@map("payment_status")
 }
@@ -63,6 +65,7 @@ enum PaymentEventType {
   failed
   captured
   canceled
+  refunded
 
   @@map("payment_event_type")
 }
@@ -92,6 +95,10 @@ model Payment {
   capturedAt        DateTime?      @map("captured_at") @db.Timestamptz(3)
   failedAt          DateTime?      @map("failed_at") @db.Timestamptz(3)
   canceledAt        DateTime?      @map("canceled_at") @db.Timestamptz(3)
+  /// Sum of succeeded refunds (feature 006); CHECK 0..amount in the migration.
+  refundedAmount    BigInt         @default(0) @map("refunded_amount")
+  refundedAt        DateTime?      @map("refunded_at") @db.Timestamptz(3)
+  refunds           Refund[]
   createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -112,6 +119,11 @@ model PaymentEvent {
   fromStatus  PaymentStatus?   @map("from_status")
   toStatus    PaymentStatus    @map("to_status")
   failureCode String?          @map("failure_code") @db.VarChar(40)
+  /// Set exactly for `refunded` entries (feature 006).
+  refundId    String?          @map("refund_id") @db.Uuid
+  refund      Refund?          @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  /// The refund amount, set exactly for `refunded` entries.
+  amount      BigInt?
   /// 1 for created, then +1 per transition, taken under the payment's row lock (feature 004).
   sequence    Int
   occurredAt  DateTime         @default(now()) @map("occurred_at") @db.Timestamptz(3)
@@ -119,6 +131,45 @@ model PaymentEvent {
   @@unique([paymentId, sequence], map: "payment_events_payment_id_sequence_key")
   @@index([paymentId, id])
   @@map("payment_events")
+}
+
+/// Money given back to the customer of a captured payment (feature 006).
+/// Created `pending` (its amount reserved), finished `succeeded` or `failed`.
+model Refund {
+  id                String         @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  paymentId         String         @map("payment_id") @db.Uuid
+  payment           Payment        @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  merchantId        String         @map("merchant_id") @db.Uuid
+  merchant          Merchant       @relation(fields: [merchantId], references: [id], onDelete: Restrict)
+  /// CHECK > 0 in the migration.
+  amount            BigInt
+  /// CHECK BRL, USD, EUR in the migration.
+  currency          String         @db.Char(3)
+  /// CHECK pending, succeeded, failed in the migration.
+  status            String         @db.VarChar(16)
+  /// CHECK duplicate, fraudulent, requested_by_customer in the migration.
+  reason            String?        @db.VarChar(32)
+  /// The amount as the request sent it; null = everything left (idempotency guard).
+  requestedAmount   BigInt?        @map("requested_amount")
+  /// CHECK refund_declined, provider_unavailable; set exactly when failed.
+  failureCode       String?        @map("failure_code") @db.VarChar(40)
+  providerReference String?        @map("provider_reference") @db.VarChar(64)
+  idempotencyKey    String         @map("idempotency_key") @db.VarChar(255)
+  attempts          Int            @default(0)
+  nextAttemptAt     DateTime       @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  lockedUntil       DateTime?      @map("locked_until") @db.Timestamptz(3)
+  leaseToken        String?        @map("lease_token") @db.Uuid
+  lastError         String?        @map("last_error") @db.VarChar(500)
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime       @default(now()) @map("updated_at") @db.Timestamptz(3)
+  succeededAt       DateTime?      @map("succeeded_at") @db.Timestamptz(3)
+  failedAt          DateTime?      @map("failed_at") @db.Timestamptz(3)
+  events            PaymentEvent[]
+
+  @@unique([merchantId, idempotencyKey], map: "refunds_merchant_id_idempotency_key_key")
+  @@index([paymentId, id(sort: Desc)], map: "refunds_payment_id_id_idx")
+  @@index([merchantId, id], map: "refunds_merchant_id_id_idx")
+  @@map("refunds")
 }
 
 /// A domain event waiting for, or done with, publication to the broker (feature 004).
@@ -164,15 +215,17 @@ model ProcessedEvent {
 /// The payment summary consumer's copy of each payment's latest known state
 /// (feature 004). Owned by the payment-summary module; no FKs (module boundary).
 model PaymentSummaryEntry {
-  paymentId  String        @id @map("payment_id") @db.Uuid
-  merchantId String        @map("merchant_id") @db.Uuid
+  paymentId      String        @id @map("payment_id") @db.Uuid
+  merchantId     String        @map("merchant_id") @db.Uuid
   /// CHECK BRL, USD, EUR in the migration.
-  currency   String        @db.Char(3)
+  currency       String        @db.Char(3)
   /// CHECK > 0 in the migration.
-  amount     BigInt
-  status     PaymentStatus
-  sequence   Int
-  updatedAt  DateTime      @map("updated_at") @db.Timestamptz(3)
+  amount         BigInt
+  status         PaymentStatus
+  /// Sum of succeeded refunds, from the payment snapshot (feature 006).
+  refundedAmount BigInt        @default(0) @map("refunded_amount")
+  sequence       Int
+  updatedAt      DateTime      @map("updated_at") @db.Timestamptz(3)
 
   @@index([merchantId])
   @@map("payment_summary_entries")
@@ -182,16 +235,16 @@ model PaymentSummaryEntry {
 /// by the fake provider module, reached through its own connection pool.
 model FakeProviderOperation {
   id               String   @id @default(uuid(7)) @db.Uuid
-  /// <paymentId>:authorize | :capture | :void
+  /// <paymentId>:authorize | :capture | :void, or <refundId>:refund
   idempotencyKey   String   @unique(map: "fake_provider_operations_idempotency_key_key") @map("idempotency_key") @db.VarChar(128)
-  /// CHECK authorize, capture, void in the migration.
+  /// CHECK authorize, capture, void, refund in the migration.
   operation        String   @db.VarChar(16)
   /// The merchant-side payment id; no FK, the provider is "external".
   paymentReference String   @map("payment_reference") @db.Uuid
   amount           BigInt
   currency         String   @db.Char(3)
   paymentMethod    String?  @map("payment_method") @db.VarChar(40)
-  /// CHECK succeeded, declined (declined only for authorize) in the migration.
+  /// CHECK succeeded, declined (declined only for authorize and refund) in the migration.
   outcome          String   @db.VarChar(16)
   declineCode      String?  @map("decline_code") @db.VarChar(40)
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
