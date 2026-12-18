@@ -1,0 +1,149 @@
+openapi: 3.1.0
+info:
+  title: payments-api, feature 002 (design contract)
+  version: 0.2.0
+  description: Hand-written design contract; the generated document arrives in feature 007.
+paths:
+  /v1/payments:
+    post:
+      summary: Create a payment
+      security: [{ apiKey: [] }]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyRequired'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreatePayment' }
+      responses:
+        '201':
+          description: Created, or the replay of the first successful request with this key
+          headers:
+            Idempotent-Replayed: { schema: { type: string, enum: ['true'] } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '400': { description: 'VALIDATION_FAILED or IDEMPOTENCY_KEY_REQUIRED' }
+        '401': { description: UNAUTHORIZED }
+        '409': { description: 'IDEMPOTENCY_KEY_IN_PROGRESS (with Retry-After)' }
+        '422': { description: IDEMPOTENCY_KEY_MISMATCH }
+        '429': { description: TOO_MANY_REQUESTS }
+    get:
+      summary: List payments, newest first
+      security: [{ apiKey: [] }]
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: One page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, nextCursor]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Payment' } }
+                  nextCursor: { type: [string, 'null'] }
+        '400': { description: VALIDATION_FAILED }
+        '401': { description: UNAUTHORIZED }
+        '429': { description: TOO_MANY_REQUESTS }
+  /v1/payments/{id}:
+    get:
+      summary: Read one payment
+      security: [{ apiKey: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The payment
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '400': { description: 'VALIDATION_FAILED (malformed id)' }
+        '404': { description: 'RESOURCE_NOT_FOUND (also for another merchant''s payment)' }
+        '401': { description: UNAUTHORIZED }
+        '429': { description: TOO_MANY_REQUESTS }
+  # Existing write endpoints (feature 001) gain the optional header with the same semantics.
+  # Their other responses are in specs/001-merchants-and-api-keys/contracts/openapi.yaml.
+  /v1/admin/merchants:
+    post:
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKeyOptional' }]
+      responses:
+        '201': { $ref: '#/components/responses/ReplayableWithWithheldKey' }
+        '400': { description: 'VALIDATION_FAILED (including headers.idempotency-key)' }
+        '409': { description: 'MERCHANT_EMAIL_TAKEN or IDEMPOTENCY_KEY_IN_PROGRESS' }
+        '422': { description: IDEMPOTENCY_KEY_MISMATCH }
+  /v1/api-keys:
+    post:
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKeyOptional' }]
+      responses:
+        '201': { $ref: '#/components/responses/ReplayableWithWithheldKey' }
+        '400': { description: 'VALIDATION_FAILED (headers.idempotency-key)' }
+        '409': { description: IDEMPOTENCY_KEY_IN_PROGRESS }
+        '422': { description: IDEMPOTENCY_KEY_MISMATCH }
+  /v1/api-keys/{id}/rotate:
+    post:
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKeyOptional' }]
+      responses:
+        '201': { $ref: '#/components/responses/ReplayableWithWithheldKey' }
+        '400': { description: VALIDATION_FAILED }
+        '409': { description: 'API_KEY_REVOKED or IDEMPOTENCY_KEY_IN_PROGRESS' }
+        '422': { description: IDEMPOTENCY_KEY_MISMATCH }
+  /v1/api-keys/{id}:
+    delete:
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKeyOptional' }]
+      responses:
+        '204':
+          description: Revoked (or replay)
+          headers:
+            Idempotent-Replayed: { schema: { type: string, enum: ['true'] } }
+        '409': { description: 'LAST_ACTIVE_KEY or IDEMPOTENCY_KEY_IN_PROGRESS' }
+        '422': { description: IDEMPOTENCY_KEY_MISMATCH }
+components:
+  securitySchemes:
+    apiKey: { type: http, scheme: bearer }
+  parameters:
+    IdempotencyKeyRequired:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 1–255 printable ASCII characters, unique per request you want executed once. Remembered for 24 hours.
+      schema: { type: string, minLength: 1, maxLength: 255, pattern: '^[\x20-\x7E]+$' }
+    IdempotencyKeyOptional:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Same as on payment creation, but optional. Remembered for 24 hours.
+      schema: { type: string, minLength: 1, maxLength: 255, pattern: '^[\x20-\x7E]+$' }
+  responses:
+    ReplayableWithWithheldKey:
+      description: 'Created, or the replay of the first successful request with this key. In a replay the new API key''s secret is withheld (key is null).'
+      headers:
+        Idempotent-Replayed: { schema: { type: string, enum: ['true'] } }
+  schemas:
+    CreatePayment:
+      type: object
+      additionalProperties: false
+      required: [amount, currency]
+      properties:
+        amount: { type: integer, minimum: 1, maximum: 999999999999, description: Minor units (1050 = 10.50) }
+        currency: { type: string, enum: [BRL, USD, EUR] }
+        description: { type: string, maxLength: 255, description: No control characters }
+        metadata:
+          type: object
+          maxProperties: 20
+          propertyNames: { minLength: 1, maxLength: 40 }
+          additionalProperties: { type: string, maxLength: 500 }
+    Payment:
+      type: object
+      required: [id, amount, currency, status, description, metadata, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        amount: { type: integer }
+        currency: { type: string, enum: [BRL, USD, EUR] }
+        status: { type: string, enum: [pending] }
+        description: { type: [string, 'null'] }
+        metadata: { type: object, additionalProperties: { type: string } }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
