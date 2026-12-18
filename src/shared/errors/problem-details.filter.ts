@@ -17,6 +17,8 @@ import {
 import { AppException, type ErrorParams } from './app.exception.js';
 import { type ErrorCode, statusOf } from './error-codes.js';
 import { resolveLocale } from './locale.js';
+import { ValidationProblemException } from './validation-problem.exception.js';
+import { toFieldErrors } from '../validation/field-errors.js';
 import {
   type FieldError,
   PROBLEM_CONTENT_TYPE,
@@ -148,11 +150,16 @@ export class ProblemDetailsFilter implements ExceptionFilter {
       .send(JSON.stringify(body));
   }
 
-  /** Field details for validation errors; filled in by the validation pipe task. */
-  protected fieldErrors(
-    _exception: unknown,
-    _locale: string,
+  /** Translated field details, for validation errors only. */
+  private fieldErrors(
+    exception: unknown,
+    locale: string,
   ): FieldError[] | undefined {
-    return undefined;
+    if (!(exception instanceof ValidationProblemException)) return undefined;
+    return toFieldErrors(exception.part, exception.issues, (key, args) =>
+      this.i18n.exists(key, locale)
+        ? this.i18n.translate(key, { locale, args })
+        : undefined,
+    );
   }
 }
