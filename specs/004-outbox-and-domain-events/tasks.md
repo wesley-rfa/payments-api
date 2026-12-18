@@ -11,7 +11,7 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Extend prisma/schema.prisma and create the migration `outbox_and_events`:
+- [X] T001 Extend prisma/schema.prisma and create the migration `outbox_and_events`:
   - `PaymentEvent.sequence` per data-model.md `payment_events.sequence`, with the backfill of research R2 written by hand before `SET NOT NULL`.
   - New models `OutboxEvent`, `ProcessedEvent` and `PaymentSummaryEntry` per data-model.md `outbox_events.*`, `processed_events.*` and `payment_summary_entries.*`.
   - The CHECKs of data-model.md, written by hand.

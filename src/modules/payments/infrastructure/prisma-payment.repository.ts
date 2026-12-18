@@ -95,6 +95,7 @@ export class PrismaPaymentRepository extends PaymentRepository {
           data: {
             paymentId: created.id,
             merchantId,
+            sequence: 1,
             ...createdEvent(created.createdAt),
           },
         });
@@ -163,8 +164,19 @@ export class PrismaPaymentRepository extends PaymentRepository {
                 where: { id },
                 data: changes,
               });
+              // The row lock serializes this payment's transitions, so the
+              // next number is free (feature 004, research R2).
+              const last = await tx.paymentEvent.aggregate({
+                where: { paymentId: id },
+                _max: { sequence: true },
+              });
               await tx.paymentEvent.create({
-                data: { paymentId: id, merchantId, ...event },
+                data: {
+                  paymentId: id,
+                  merchantId,
+                  sequence: (last._max.sequence ?? 0) + 1,
+                  ...event,
+                },
               });
               return toPayment(updated);
             },
