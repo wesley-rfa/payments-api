@@ -55,7 +55,7 @@
 
 ## Phase 4: User Story 2 - Consumers tolerate duplicates (P1)
 
-- [ ] T010 [US2] Implement src/infrastructure/messaging/event-consumer.ts per research R5, R6 and plan "Consumer base":
+- [X] T010 [US2] Implement src/infrastructure/messaging/event-consumer.ts per research R5, R6 and plan "Consumer base":
   - subscription through `onConnected`, with a reopen after an unexpected channel close;
   - prefetch;
   - envelope check;

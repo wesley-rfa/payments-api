@@ -1,4 +1,8 @@
-import { isBusyError, isUniqueViolation } from './prisma-errors.js';
+import {
+  isBusyError,
+  isTransientDatabaseError,
+  isUniqueViolation,
+} from './prisma-errors.js';
 
 const adapterError = (code: string, cause: Record<string, unknown>) => ({
   code,
@@ -44,5 +48,32 @@ describe('isUniqueViolation', () => {
     expect(isUniqueViolation(new Error('x'), 'merchants_email_key')).toBe(
       false,
     );
+  });
+});
+
+describe('isTransientDatabaseError', () => {
+  it.each([
+    ['a busy error', { code: 'P2024' }],
+    ['an unreachable database', { code: 'P1001' }],
+    [
+      'a refused connection in a cause',
+      new Error('query failed', {
+        cause: new Error('connect ECONNREFUSED 127.0.0.1:5434'),
+      }),
+    ],
+    [
+      'a terminated connection',
+      new Error('Connection terminated unexpectedly'),
+    ],
+  ])('is true for %s', (_, error) => {
+    expect(isTransientDatabaseError(error)).toBe(true);
+  });
+
+  it.each([
+    ['a plain bug', new TypeError('cannot read x of undefined')],
+    ['a constraint violation', { code: 'P2002' }],
+    ['a non-object', 'oops'],
+  ])('is false for %s', (_, error) => {
+    expect(isTransientDatabaseError(error)).toBe(false);
   });
 });

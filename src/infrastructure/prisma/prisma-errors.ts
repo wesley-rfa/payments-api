@@ -48,3 +48,34 @@ export function isBusyError(error: unknown): boolean {
   }
   return false;
 }
+
+/** Prisma codes for an unreachable or dropped database. */
+const UNREACHABLE_PRISMA_CODES = new Set(['P1001', 'P1002', 'P1008', 'P1017']);
+/** Connection-level failures seen through the pg driver adapter. */
+const UNREACHABLE_MESSAGE =
+  /ECONNREFUSED|ECONNRESET|ETIMEDOUT|Connection terminated|connection closed|Can't reach database/i;
+
+/**
+ * True when the database was busy or could not be reached: a failure of the
+ * moment, not of the work itself. Event consumers retry these without using up
+ * a message's attempts (feature 004, FR-015).
+ */
+export function isTransientDatabaseError(error: unknown): boolean {
+  if (isBusyError(error)) return true;
+  for (let current = error, depth = 0; depth < 5; depth += 1) {
+    if (typeof current !== 'object' || current === null) return false;
+    const { code, message, cause } = current as {
+      code?: unknown;
+      message?: unknown;
+      cause?: unknown;
+    };
+    if (
+      (typeof code === 'string' && UNREACHABLE_PRISMA_CODES.has(code)) ||
+      (typeof message === 'string' && UNREACHABLE_MESSAGE.test(message))
+    ) {
+      return true;
+    }
+    current = cause;
+  }
+  return false;
+}
