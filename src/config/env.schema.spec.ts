@@ -34,7 +34,40 @@ describe('validateEnv', () => {
       PROVIDER_TIMEOUT_MS: 2_000,
       PROVIDER_MAX_RETRIES: 2,
       FAKE_PROVIDER_LATENCY_MS: 50,
+      OUTBOX_RELAY_ENABLED: true,
+      OUTBOX_POLL_INTERVAL_MS: 500,
+      OUTBOX_BATCH_SIZE: 100,
+      OUTBOX_MAX_BACKOFF_MS: 60_000,
+      EVENT_CONSUMERS_ENABLED: true,
+      CONSUMER_PREFETCH: 2,
+      CONSUMER_MAX_ATTEMPTS: 5,
+      CONSUMER_RETRY_BASE_MS: 1_000,
     });
+  });
+
+  it('turns the relay and the consumers off with "false"', () => {
+    const env = validateEnv({
+      ...valid,
+      OUTBOX_RELAY_ENABLED: 'false',
+      EVENT_CONSUMERS_ENABLED: 'false',
+    });
+    expect(env.OUTBOX_RELAY_ENABLED).toBe(false);
+    expect(env.EVENT_CONSUMERS_ENABLED).toBe(false);
+  });
+
+  it.each([
+    ['OUTBOX_RELAY_ENABLED', 'yes'],
+    ['OUTBOX_POLL_INTERVAL_MS', '10'],
+    ['OUTBOX_BATCH_SIZE', '0'],
+    ['OUTBOX_BATCH_SIZE', '1001'],
+    ['OUTBOX_MAX_BACKOFF_MS', '50'],
+    ['CONSUMER_PREFETCH', '0'],
+    ['CONSUMER_MAX_ATTEMPTS', '21'],
+    ['CONSUMER_RETRY_BASE_MS', '5'],
+  ])('bounds the event setting %s (%s)', (name, value) => {
+    expect(
+      problemsOf({ ...valid, [name]: value }).problems.map((p) => p.name),
+    ).toEqual([name]);
   });
 
   it('keeps the provider time budget inside the transition transaction', () => {
@@ -201,6 +234,7 @@ describe('validateEnv', () => {
 
   it('exposes the full list of setting names', () => {
     expect(ENV_KEYS).toContain('DATABASE_URL');
-    expect(ENV_KEYS).toHaveLength(18);
+    expect(ENV_KEYS).toContain('OUTBOX_RELAY_ENABLED');
+    expect(ENV_KEYS).toHaveLength(26);
   });
 });

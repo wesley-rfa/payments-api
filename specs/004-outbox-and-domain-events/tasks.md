@@ -16,7 +16,7 @@
   - New models `OutboxEvent`, `ProcessedEvent` and `PaymentSummaryEntry` per data-model.md `outbox_events.*`, `processed_events.*` and `payment_summary_entries.*`.
   - The CHECKs of data-model.md, written by hand.
   - Extend test/migrations.e2e-spec.ts: the new tables exist, the CHECKs reject bad rows, and the backfill numbers existing history 1..n per payment with `created` first (separate database, as in 003).
-- [ ] T002 [P] Settings and test environment:
+- [X] T002 [P] Settings and test environment:
   - Add the settings of data-model.md "Settings" to src/config/env.schema.ts (with a `booleanString(defaultValue)` helper) and .env.example, with unit tests.
   - `testEnv()` in test/support/create-test-app.ts sets `OUTBOX_RELAY_ENABLED=false` and `EVENT_CONSUMERS_ENABLED=false`, and so does every `spawnApp` env in existing tests.
   - Write test/support/isolated-stack.ts per research R9: a migrated database on the shared PostgreSQL container and a RabbitMQ container, plus the env with fast settings.

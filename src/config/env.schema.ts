@@ -29,10 +29,11 @@ const intInRange = (min: number, max: number, fallback: number) =>
     .max(max, `must be at most ${max}`)
     .default(fallback);
 
-const booleanString = z
-  .enum(['true', 'false'], { error: 'must be "true" or "false"' })
-  .default('false')
-  .transform((value) => value === 'true');
+const booleanString = (fallback: boolean) =>
+  z
+    .enum(['true', 'false'], { error: 'must be "true" or "false"' })
+    .default(fallback ? 'true' : 'false')
+    .transform((value) => value === 'true');
 
 /**
  * Time limits of a payment transition (feature 003): the row lock wait and the
@@ -85,7 +86,7 @@ export const envSchema = z
         })
         .default('info'),
     ),
-    LOG_PRETTY: setting(booleanString),
+    LOG_PRETTY: setting(booleanString(false)),
     OPERATOR_API_KEY: setting(
       z
         .string({
@@ -101,6 +102,14 @@ export const envSchema = z
     PROVIDER_TIMEOUT_MS: setting(intInRange(100, 30_000, 2_000)),
     PROVIDER_MAX_RETRIES: setting(intInRange(0, 5, 2)),
     FAKE_PROVIDER_LATENCY_MS: setting(intInRange(0, 5_000, 50)),
+    OUTBOX_RELAY_ENABLED: setting(booleanString(true)),
+    OUTBOX_POLL_INTERVAL_MS: setting(intInRange(20, 60_000, 500)),
+    OUTBOX_BATCH_SIZE: setting(intInRange(1, 1_000, 100)),
+    OUTBOX_MAX_BACKOFF_MS: setting(intInRange(100, 3_600_000, 60_000)),
+    EVENT_CONSUMERS_ENABLED: setting(booleanString(true)),
+    CONSUMER_PREFETCH: setting(intInRange(1, 50, 2)),
+    CONSUMER_MAX_ATTEMPTS: setting(intInRange(1, 20, 5)),
+    CONSUMER_RETRY_BASE_MS: setting(intInRange(10, 60_000, 1_000)),
   })
   // `when` keeps this check running even if other settings are invalid, so every
   // problem is listed in one run.
