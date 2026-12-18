@@ -24,11 +24,12 @@ function createRedisClient(config: AppConfigService): Redis {
     retryStrategy: redisRetryDelay,
   });
   let lastError: string | undefined;
-  client.on('error', (error: Error) => {
-    // ioredis keeps reconnecting; log each distinct error once instead of on every retry.
-    if (error.message !== lastError)
-      logger.warn(`Redis error: ${error.message}`);
-    lastError = error.message;
+  client.on('error', (error: NodeJS.ErrnoException) => {
+    // Connection failures can be AggregateErrors with an empty message.
+    const description = error.message || error.code || error.name;
+    // ioredis keeps reconnecting; log each distinct error once, not every retry.
+    if (description !== lastError) logger.warn(`Redis error: ${description}`);
+    lastError = description;
   });
   client.on('ready', () => {
     if (lastError) logger.log('Redis connection restored');
