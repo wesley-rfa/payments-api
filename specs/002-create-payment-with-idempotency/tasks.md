@@ -45,7 +45,7 @@
 **Goal**: read by id and list with keyset pagination, merchant-scoped.
 **Independent Test**: 3 payments, page size 2 → 2 + cursor, then 1 + no cursor.
 
-- [ ] T014 [US3] Extend test/payments.e2e-spec.ts with read (200; random UUID → 404; malformed → 400 on `params.id`) and list (newest first, limit 2 + cursor, last page `nextCursor: null`, invalid limit/cursor → 400), and test/isolation.e2e-spec.ts: merchant A reading B's payment id → 404 identical (apart from `requestId`/`instance`) to a random UUID; A's list never contains B's payments; the same idempotency key used by A and B creates two payments (SC-004)
+- [X] T014 [US3] Extend test/payments.e2e-spec.ts with read (200; random UUID → 404; malformed → 400 on `params.id`) and list (newest first, limit 2 + cursor, last page `nextCursor: null`, invalid limit/cursor → 400), and test/isolation.e2e-spec.ts: merchant A reading B's payment id → 404 identical (apart from `requestId`/`instance`) to a random UUID; A's list never contains B's payments; the same idempotency key used by A and B creates two payments (SC-004)
 
 ## Phase 6: User Story 4 - Existing write endpoints accept idempotency keys (P2)
 

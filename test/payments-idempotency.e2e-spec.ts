@@ -194,7 +194,7 @@ describe('Payment idempotency (e2e, User Story 2)', () => {
         postPayment(http, key, { ...PAYMENT_BODY, amount: 100 + i }, k),
       ),
     );
-    const statuses = responses.map((r) => r.status).sort();
+    const statuses = responses.map((r) => r.status).sort((a, b) => a - b);
     expect(statuses).toEqual([201, ...Array(9).fill(422)]);
     expect(await paymentsWithKey(k)).toBe(1);
   });

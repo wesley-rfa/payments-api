@@ -1,4 +1,5 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { PrismaService } from '../src/infrastructure/prisma/prisma.service.js';
 import { createTestApp } from './support/create-test-app.js';
@@ -161,6 +162,79 @@ describe('Payments (e2e)', () => {
         .set('idempotency-key', 'k')
         .send(PAYMENT_BODY);
       expect(res.status).toBe(401);
+    });
+  });
+
+  describe('GET /v1/payments/:id and GET /v1/payments (User Story 3)', () => {
+    let reader: string;
+    const ids: string[] = [];
+
+    beforeAll(async () => {
+      reader = (await onboardMerchant(http)).key;
+      for (const amount of [100, 200, 300]) {
+        const res = await postPayment(http, reader, {
+          amount,
+          currency: 'EUR',
+        });
+        ids.push(res.body.id as string);
+      }
+    });
+
+    const get = (path: string) =>
+      request(http).get(path).set('authorization', bearer(reader));
+
+    it('reads one payment by id', async () => {
+      const res = await get(`/v1/payments/${ids[0]}`);
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({
+        id: ids[0],
+        amount: 100,
+        status: 'pending',
+      });
+    });
+
+    it('answers 404 for an unknown id and 400 for a malformed one', async () => {
+      const unknown = await get(`/v1/payments/${randomUUID()}`);
+      expect(unknown.status).toBe(404);
+      expect(unknown.body.code).toBe('RESOURCE_NOT_FOUND');
+
+      const malformed = await get('/v1/payments/not-a-uuid');
+      expect(malformed.status).toBe(400);
+      expect(malformed.body.errors[0].path).toBe('params.id');
+    });
+
+    it('lists newest first, page by page', async () => {
+      const first = await get('/v1/payments?limit=2');
+      expect(first.status).toBe(200);
+      expect(first.body.data.map((p: { id: string }) => p.id)).toEqual([
+        ids[2],
+        ids[1],
+      ]);
+      expect(first.body.nextCursor).toEqual(expect.any(String));
+
+      const second = await get(
+        `/v1/payments?limit=2&cursor=${first.body.nextCursor}`,
+      );
+      expect(second.body.data.map((p: { id: string }) => p.id)).toEqual([
+        ids[0],
+      ]);
+      expect(second.body.nextCursor).toBeNull();
+    });
+
+    it('defaults to 20 per page', async () => {
+      const res = await get('/v1/payments');
+      expect(res.body.data).toHaveLength(3);
+      expect(res.body.nextCursor).toBeNull();
+    });
+
+    it.each([
+      ['limit=0', 'query.limit'],
+      ['limit=101', 'query.limit'],
+      ['cursor=not-a-cursor', 'query.cursor'],
+    ])('rejects %s', async (query, path) => {
+      const res = await get(`/v1/payments?${query}`);
+      expect(res.status).toBe(400);
+      expect(res.body.errors[0].path).toBe(path);
     });
   });
 });
