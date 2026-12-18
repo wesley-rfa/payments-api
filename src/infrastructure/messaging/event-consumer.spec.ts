@@ -6,6 +6,7 @@ import type { RabbitMqConnection } from '../rabbitmq/rabbitmq.connection.js';
 import {
   attemptOf,
   EventConsumer,
+  type EventMeta,
   REPUBLISH_CONFIRM_TIMEOUT_MS,
   routeFailure,
 } from './event-consumer.js';
@@ -42,6 +43,7 @@ const message = (
 class TestConsumer extends EventConsumer {
   readonly topology = { name: 'test.consumer', patterns: ['payment.*'] };
   handled: EventEnvelope[] = [];
+  metas: EventMeta[] = [];
   failWith: unknown = null;
 
   constructor(
@@ -52,9 +54,14 @@ class TestConsumer extends EventConsumer {
     super(prisma, connection, config);
   }
 
-  protected handle(event: EventEnvelope): Promise<void> {
+  protected handle(
+    event: EventEnvelope,
+    _tx: unknown,
+    meta: EventMeta,
+  ): Promise<void> {
     if (this.failWith) return Promise.reject(this.failWith);
     this.handled.push(event);
+    this.metas.push(meta);
     return Promise.resolve();
   }
 }
@@ -166,6 +173,7 @@ describe('EventConsumer', () => {
     await run(m);
     expect(tx.$executeRaw).toHaveBeenCalled();
     expect(consumer.handled).toEqual([envelope]);
+    expect(consumer.metas).toEqual([{ correlationId: 'req-1' }]);
     expect(channel.ack).toHaveBeenCalledWith(m);
   });
 
