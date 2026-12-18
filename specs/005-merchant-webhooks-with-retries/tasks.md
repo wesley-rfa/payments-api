@@ -31,7 +31,7 @@ Every task ends with lint, typecheck, unit and e2e tests passing and one Convent
 
 ## Phase 5: User Story 3 — inspect and resend (P2)
 
-- [ ] T014 [US3] Deliveries API: `GET /v1/webhook-endpoints/:id/deliveries`, `GET /v1/webhook-deliveries/:id`, `POST /v1/webhook-deliveries/:id/retry` (`WEBHOOK_DELIVERY_NOT_RETRYABLE`), with unit tests and e2e (resend dead and delivered, pending → 409, other merchant or deleted endpoint → 404).
+- [X] T014 [US3] Deliveries API: `GET /v1/webhook-endpoints/:id/deliveries`, `GET /v1/webhook-deliveries/:id`, `POST /v1/webhook-deliveries/:id/retry` (`WEBHOOK_DELIVERY_NOT_RETRYABLE`), with unit tests and e2e (resend dead and delivered, pending → 409, other merchant or deleted endpoint → 404).
 
 ## Phase 6: Polish
 

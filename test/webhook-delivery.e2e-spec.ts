@@ -258,6 +258,40 @@ describe('Webhook delivery (e2e, feature 005 US1 and US4)', () => {
     expect(receiver.received('/deleted')).toEqual([]);
   });
 
+  it('sends a dead delivery again after a resend, once the endpoint answers 2xx', async () => {
+    const { key, merchant } = await onboardMerchant(http);
+    const endpoint = await register(key, '/resend');
+    const dead = await prisma.webhookDelivery.create({
+      data: {
+        endpointId: endpoint.id,
+        merchantId: merchant.id,
+        eventId: randomUUID(),
+        eventType: 'payment.created',
+        body: '{"id":"resend"}',
+        status: 'dead',
+        attempts: 10,
+        lastStatusCode: 500,
+      },
+    });
+    await settle();
+    expect(receiver.received('/resend')).toEqual([]);
+    await request(http)
+      .post(`/v1/webhook-deliveries/${dead.id}/retry`)
+      .set('authorization', bearer(key))
+      .expect(202);
+    await waitFor(() => expect(receiver.received('/resend')).toHaveLength(1));
+    await waitFor(async () =>
+      expect(
+        await prisma.webhookDelivery.findUniqueOrThrow({
+          where: { id: dead.id },
+        }),
+      ).toMatchObject({
+        status: 'delivered',
+        attempts: 1,
+      }),
+    );
+  });
+
   it('signs the next attempt with a rotated secret', async () => {
     const { key, merchant } = await onboardMerchant(http);
     const endpoint = await register(key, '/rotated');

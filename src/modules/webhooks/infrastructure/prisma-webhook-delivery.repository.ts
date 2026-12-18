@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { WebhookDelivery as Row } from '../../../generated/prisma/client.js';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 import {
   type AttemptRecord,
@@ -6,6 +7,10 @@ import {
   type ClaimOptions,
   WebhookDeliveryRepository,
 } from '../domain/ports.js';
+import type {
+  DeliveryStatus,
+  WebhookDelivery,
+} from '../domain/webhook-delivery.js';
 
 interface ClaimedRow {
   id: string;
@@ -20,6 +25,28 @@ interface ClaimedRow {
   secret_ciphertext: string;
   lease_token: string;
 }
+
+const toDelivery = (row: Row): WebhookDelivery => ({
+  id: row.id,
+  endpointId: row.endpointId,
+  eventId: row.eventId,
+  eventType: row.eventType,
+  status: row.status as DeliveryStatus,
+  attempts: row.attempts,
+  nextAttemptAt: row.nextAttemptAt,
+  lastAttemptAt: row.lastAttemptAt,
+  lastStatusCode: row.lastStatusCode,
+  lastError: row.lastError,
+  deliveredAt: row.deliveredAt,
+  createdAt: row.createdAt,
+  updatedAt: row.updatedAt,
+});
+
+/** A merchant's deliveries whose endpoint still exists. */
+const visible = (merchantId: string) => ({
+  merchantId,
+  endpoint: { deletedAt: null },
+});
 
 const validStatus = (code: number | null) =>
   code !== null && code >= 100 && code <= 599 ? code : null;
@@ -108,5 +135,47 @@ export class PrismaWebhookDeliveryRepository extends WebhookDeliveryRepository {
           updated_at = now()
       WHERE id = ${id}::uuid AND lease_token = ${leaseToken}::uuid AND status = 'pending'`;
     return updated === 1;
+  }
+
+  async listForEndpoint(
+    merchantId: string,
+    endpointId: string,
+    beforeId: string | null,
+    limit: number,
+  ): Promise<WebhookDelivery[]> {
+    const rows = await this.prisma.webhookDelivery.findMany({
+      where: {
+        ...visible(merchantId),
+        endpointId,
+        ...(beforeId ? { id: { lt: beforeId } } : {}),
+      },
+      orderBy: { id: 'desc' },
+      take: limit,
+    });
+    return rows.map(toDelivery);
+  }
+
+  async find(merchantId: string, id: string): Promise<WebhookDelivery | null> {
+    const row = await this.prisma.webhookDelivery.findFirst({
+      where: { id, ...visible(merchantId) },
+    });
+    return row ? toDelivery(row) : null;
+  }
+
+  async resend(
+    merchantId: string,
+    id: string,
+  ): Promise<WebhookDelivery | null> {
+    // One statement: two concurrent resends cannot both succeed, and a
+    // delivery whose endpoint was deleted meanwhile is not revived.
+    const updated = await this.prisma.$executeRaw`
+      UPDATE webhook_deliveries d
+      SET status = 'pending', attempts = 0, next_attempt_at = now(),
+          locked_until = NULL, lease_token = NULL, delivered_at = NULL, updated_at = now()
+      FROM webhook_endpoints e
+      WHERE d.id = ${id}::uuid AND d.merchant_id = ${merchantId}::uuid
+        AND d.status IN ('delivered', 'dead')
+        AND e.id = d.endpoint_id AND e.deleted_at IS NULL`;
+    return updated === 1 ? this.find(merchantId, id) : null;
   }
 }

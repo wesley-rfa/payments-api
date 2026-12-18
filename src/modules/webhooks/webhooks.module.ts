@@ -1,10 +1,12 @@
 import { Module } from '@nestjs/common';
+import { ManageWebhookDeliveries } from './application/manage-deliveries.js';
 import { ManageWebhookEndpoints } from './application/manage-endpoints.js';
 import { WebhookWorker } from './application/webhook-worker.js';
 import {
   WebhookDeliveryRepository,
   WebhookEndpointRepository,
 } from './domain/ports.js';
+import { WebhookDeliveriesController } from './http/webhook-deliveries.controller.js';
 import { WebhookEndpointsController } from './http/webhook-endpoints.controller.js';
 import { PrismaWebhookDeliveryRepository } from './infrastructure/prisma-webhook-delivery.repository.js';
 import { PrismaWebhookEndpointRepository } from './infrastructure/prisma-webhook-endpoint.repository.js';
@@ -17,13 +19,14 @@ import { WebhookSender } from './infrastructure/webhook-sender.js';
  * Learns about payments only from events (constitution II).
  */
 @Module({
-  controllers: [WebhookEndpointsController],
+  controllers: [WebhookEndpointsController, WebhookDeliveriesController],
   providers: [
     SecretBox,
     WebhookDispatchConsumer,
     WebhookSender,
     WebhookWorker,
     ManageWebhookEndpoints,
+    ManageWebhookDeliveries,
     {
       provide: WebhookEndpointRepository,
       useClass: PrismaWebhookEndpointRepository,

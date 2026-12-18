@@ -1,3 +1,4 @@
+import type { WebhookDelivery } from './webhook-delivery.js';
 import type { WebhookEndpoint } from './webhook-endpoint.js';
 
 export interface EndpointInput {
@@ -103,4 +104,27 @@ export abstract class WebhookDeliveryRepository {
     leaseToken: string,
     record: AttemptRecord,
   ): Promise<boolean>;
+
+  /** An endpoint's deliveries, newest first, strictly older than `beforeId`. */
+  abstract listForEndpoint(
+    merchantId: string,
+    endpointId: string,
+    beforeId: string | null,
+    limit: number,
+  ): Promise<WebhookDelivery[]>;
+
+  /** A delivery of the merchant whose endpoint is not deleted, or null. */
+  abstract find(
+    merchantId: string,
+    id: string,
+  ): Promise<WebhookDelivery | null>;
+
+  /**
+   * Makes a delivered or dead delivery pending again, with its attempts from
+   * zero and due now. Null when it is not delivered or dead (or not found).
+   */
+  abstract resend(
+    merchantId: string,
+    id: string,
+  ): Promise<WebhookDelivery | null>;
 }
