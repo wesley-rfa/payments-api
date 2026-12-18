@@ -1,0 +1,156 @@
+openapi: 3.1.0
+info:
+  title: payments-api — webhooks (feature 005)
+  version: 1.0.0
+security:
+  - apiKey: []
+paths:
+  /v1/webhook-endpoints:
+    post:
+      summary: Register an endpoint. The secret is shown only in this answer.
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateEndpoint' }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/EndpointWithSecret' } } } }
+        '409': { $ref: '#/components/responses/Problem' } # WEBHOOK_ENDPOINT_LIMIT
+        '422': { $ref: '#/components/responses/Problem' } # VALIDATION_FAILED, WEBHOOK_URL_NOT_ALLOWED
+    get:
+      summary: The caller's endpoints, newest first.
+      parameters: [{ $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/EndpointPage' } } } }
+  /v1/webhook-endpoints/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Endpoint' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+    patch:
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateEndpoint' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Endpoint' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+    delete:
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      responses:
+        '204': { description: Deleted; pending deliveries canceled }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/webhook-endpoints/{id}/rotate-secret:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      summary: Replace the secret at once. The new secret is shown only in this answer.
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/EndpointWithSecret' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/webhook-endpoints/{id}/deliveries:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      parameters: [{ $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/DeliveryPage' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/webhook-deliveries/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Delivery' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/webhook-deliveries/{id}/retry:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    post:
+      summary: Send a delivered or dead delivery again (pending → 409; deleted endpoint → 404).
+      parameters: [{ $ref: '#/components/parameters/IdempotencyKey' }]
+      responses:
+        '202': { description: Accepted, content: { application/json: { schema: { $ref: '#/components/schemas/Delivery' } } } }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' } # WEBHOOK_DELIVERY_NOT_RETRYABLE
+components:
+  securitySchemes:
+    apiKey: { type: http, scheme: bearer }
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    Cursor: { name: cursor, in: query, schema: { type: string } }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+    IdempotencyKey: { name: Idempotency-Key, in: header, schema: { type: string, maxLength: 255 } }
+  responses:
+    Problem:
+      description: RFC 9457 Problem Details with a stable `code`
+      content: { application/problem+json: { schema: { type: object } } }
+  schemas:
+    EventType:
+      type: string
+      enum: [payment.created, payment.authorized, payment.failed, payment.captured, payment.canceled]
+    EventTypeOrAll:
+      type: string
+      description: An event type, or `*` for all of them (alone)
+      enum: ['*', payment.created, payment.authorized, payment.failed, payment.captured, payment.canceled]
+    CreateEndpoint:
+      type: object
+      additionalProperties: false
+      required: [url]
+      properties:
+        url: { type: string, format: uri, maxLength: 2048 }
+        eventTypes: { type: array, items: { $ref: '#/components/schemas/EventTypeOrAll' }, minItems: 1, uniqueItems: true, description: '["*"] (default) or 1–5 event types' }
+    UpdateEndpoint:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        url: { type: string, format: uri, maxLength: 2048 }
+        eventTypes: { type: array, items: { $ref: '#/components/schemas/EventTypeOrAll' }, minItems: 1, uniqueItems: true }
+        status: { type: string, enum: [enabled, disabled] }
+    Endpoint:
+      type: object
+      required: [id, url, eventTypes, status, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        url: { type: string }
+        eventTypes: { type: array, items: { $ref: '#/components/schemas/EventTypeOrAll' } }
+        status: { type: string, enum: [enabled, disabled] }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    EndpointWithSecret:
+      allOf:
+        - $ref: '#/components/schemas/Endpoint'
+        - type: object
+          required: [secret]
+          properties:
+            secret: { type: [string, 'null'], description: '`whsec_…`; null in an idempotent replay (rotate again if the answer was lost)' }
+    EndpointPage:
+      type: object
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Endpoint' } }
+        nextCursor: { type: [string, 'null'] }
+    Delivery:
+      type: object
+      required: [id, endpointId, eventId, eventType, status, attempts, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        endpointId: { type: string, format: uuid }
+        eventId: { type: string, format: uuid }
+        eventType: { $ref: '#/components/schemas/EventType' }
+        status: { type: string, enum: [pending, delivered, dead, canceled] }
+        attempts: { type: integer }
+        nextAttemptAt: { type: [string, 'null'], format: date-time, description: null unless pending }
+        lastAttemptAt: { type: [string, 'null'], format: date-time }
+        lastStatusCode: { type: [integer, 'null'] }
+        lastError: { type: [string, 'null'] }
+        deliveredAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    DeliveryPage:
+      type: object
+      properties:
+        data: { type: array, items: { $ref: '#/components/schemas/Delivery' } }
+        nextCursor: { type: [string, 'null'] }
