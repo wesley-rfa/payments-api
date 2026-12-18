@@ -6,12 +6,14 @@ import {
 import type {
   Payment as PaymentRow,
   PaymentEvent as PaymentEventRow,
+  Prisma,
 } from '../../../generated/prisma/client.js';
 import {
   isBusyError,
   isUniqueViolation,
 } from '../../../infrastructure/prisma/prisma-errors.js';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
+import { currentRequestId } from '../../../shared/context/request-context.js';
 import { AppException } from '../../../shared/errors/app.exception.js';
 import type { Currency } from '../domain/money.js';
 import type {
@@ -20,7 +22,12 @@ import type {
   NewPayment,
   Payment,
 } from '../domain/payment.js';
-import { createdEvent, type PaymentEvent } from '../domain/payment-event.js';
+import { buildPaymentEventRecord } from '../domain/payment-domain-event.js';
+import {
+  createdEvent,
+  type NewPaymentEvent,
+  type PaymentEvent,
+} from '../domain/payment-event.js';
 import { type LockedPayment, PaymentRepository } from '../domain/ports.js';
 
 const IDEMPOTENCY_INDEX = 'payments_merchant_id_idempotency_key_key';
@@ -44,7 +51,37 @@ export const toPaymentEvent = (row: PaymentEventRow): PaymentEvent => ({
   toStatus: row.toStatus,
   failureCode: row.failureCode as FailureCode | null,
   occurredAt: row.occurredAt,
+  sequence: row.sequence,
 });
+
+type Tx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
+
+/**
+ * Records the domain event of a history entry in the outbox, in the caller's
+ * transaction: the change, its history and its event commit together or not at
+ * all (feature 004, research R1). The relay publishes it later.
+ */
+async function recordEvent(
+  tx: Tx,
+  payment: Payment,
+  entry: NewPaymentEvent,
+  sequence: number,
+): Promise<void> {
+  const record = buildPaymentEventRecord(payment, entry, sequence);
+  await tx.outboxEvent.create({
+    data: {
+      type: record.type,
+      schemaVersion: record.schemaVersion,
+      aggregateType: record.aggregateType,
+      aggregateId: record.aggregateId,
+      merchantId: record.merchantId,
+      sequence: record.sequence,
+      occurredAt: record.occurredAt,
+      payload: record.payload as unknown as Prisma.InputJsonObject,
+      correlationId: currentRequestId(),
+    },
+  });
+}
 
 /** The CHECK constraints keep amounts within safe integers and currencies known. */
 export const toPayment = (row: PaymentRow): Payment => ({
@@ -91,14 +128,11 @@ export class PrismaPaymentRepository extends PaymentRepository {
             metadata: payment.metadata,
           },
         });
+        const entry = createdEvent(created.createdAt);
         await tx.paymentEvent.create({
-          data: {
-            paymentId: created.id,
-            merchantId,
-            sequence: 1,
-            ...createdEvent(created.createdAt),
-          },
+          data: { paymentId: created.id, merchantId, sequence: 1, ...entry },
         });
+        await recordEvent(tx, toPayment(created), entry, 1);
         return created;
       });
       return { payment: toPayment(row), created: true };
@@ -170,15 +204,13 @@ export class PrismaPaymentRepository extends PaymentRepository {
                 where: { paymentId: id },
                 _max: { sequence: true },
               });
+              const sequence = (last._max.sequence ?? 0) + 1;
               await tx.paymentEvent.create({
-                data: {
-                  paymentId: id,
-                  merchantId,
-                  sequence: (last._max.sequence ?? 0) + 1,
-                  ...event,
-                },
+                data: { paymentId: id, merchantId, sequence, ...event },
               });
-              return toPayment(updated);
+              const payment = toPayment(updated);
+              await recordEvent(tx, payment, event, sequence);
+              return payment;
             },
           });
         },

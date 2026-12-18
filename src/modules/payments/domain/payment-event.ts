@@ -12,9 +12,15 @@ export interface PaymentEvent {
   toStatus: PaymentStatus;
   failureCode: FailureCode | null;
   occurredAt: Date;
+  /** 1 for created, then +1 per transition (feature 004). */
+  sequence: number;
 }
 
-export type NewPaymentEvent = Omit<PaymentEvent, 'id' | 'paymentId'>;
+/** What a transition records; the repository assigns id and sequence. */
+export type NewPaymentEvent = Omit<
+  PaymentEvent,
+  'id' | 'paymentId' | 'sequence'
+>;
 
 /** The first entry of every payment. */
 export const createdEvent = (occurredAt: Date): NewPaymentEvent => ({

@@ -4,6 +4,7 @@ import type { AppConfigService } from '../src/config/app-config.service.js';
 import { PrismaService } from '../src/infrastructure/prisma/prisma.service.js';
 import { newPayment } from '../src/modules/payments/domain/payment.js';
 import { transition } from '../src/modules/payments/domain/payment-state-machine.js';
+import { runWithRequestId } from '../src/shared/context/request-context.js';
 import { AppException } from '../src/shared/errors/app.exception.js';
 import { PrismaPaymentRepository } from '../src/modules/payments/infrastructure/prisma-payment.repository.js';
 import { createTestApp } from './support/create-test-app.js';
@@ -118,8 +119,47 @@ describe('Payment repository (e2e)', () => {
         fromStatus: null,
         toStatus: 'pending',
         occurredAt: payment.createdAt,
+        sequence: 1,
       }),
     ]);
+  });
+
+  /** The outbox rows of one payment, oldest first. */
+  const outboxOf = (paymentId: string) =>
+    prisma.outboxEvent.findMany({
+      where: { aggregateType: 'payment', aggregateId: paymentId },
+      orderBy: { sequence: 'asc' },
+    });
+
+  it('records the payment.created event in the outbox (feature 004)', async () => {
+    const merchantId = await merchant();
+    const { payment } = await runWithRequestId('req-create-1', () =>
+      payments.create(merchantId, randomUUID(), request),
+    );
+    const rows = await outboxOf(payment.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      type: 'payment.created',
+      schemaVersion: 1,
+      merchantId,
+      sequence: 1,
+      occurredAt: payment.createdAt,
+      publishedAt: null,
+      attempts: 0,
+      correlationId: 'req-create-1',
+      payload: {
+        paymentId: payment.id,
+        previousStatus: null,
+        data: { payment: { id: payment.id, status: 'pending', amount: 1050 } },
+      },
+    });
+  });
+
+  it('records no second event when the key already created the payment', async () => {
+    const merchantId = await merchant();
+    const first = await payments.create(merchantId, 'dup', request);
+    await payments.create(merchantId, 'dup', request);
+    expect(await outboxOf(first.payment.id)).toHaveLength(1);
   });
 
   describe('withLocked', () => {
@@ -150,6 +190,19 @@ describe('Payment repository (e2e)', () => {
         10,
       );
       expect(events!.map((e) => e.type)).toEqual(['created', 'canceled']);
+      expect(events!.map((e) => e.sequence)).toEqual([1, 2]);
+      const rows = await outboxOf(payment.id);
+      expect(rows.map((r) => [r.type, r.sequence])).toEqual([
+        ['payment.created', 1],
+        ['payment.canceled', 2],
+      ]);
+      expect(rows[1]).toMatchObject({
+        correlationId: null,
+        payload: {
+          previousStatus: 'pending',
+          data: { payment: { status: 'canceled' } },
+        },
+      });
     });
 
     it('rolls back both writes when the work fails after applying', async () => {
@@ -171,6 +224,7 @@ describe('Payment repository (e2e)', () => {
       expect(
         await payments.listEvents(merchantId, payment.id, null, 10),
       ).toHaveLength(1);
+      expect(await outboxOf(payment.id)).toHaveLength(1);
     });
 
     it('gives null for another merchant’s payment and lists no events for it', async () => {

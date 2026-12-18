@@ -36,6 +36,7 @@ export class MemoryPayments extends PaymentRepository {
     this.events.push({
       id: this.nextId(),
       paymentId: created.id,
+      sequence: 1,
       ...createdEvent(created.createdAt),
     });
     return Promise.resolve({ payment: created, created: true });
@@ -82,7 +83,13 @@ export class MemoryPayments extends PaymentRepository {
             };
             pending = {
               payment,
-              event: { ...event, id: this.nextId(), paymentId: id },
+              event: {
+                ...event,
+                id: this.nextId(),
+                paymentId: id,
+                sequence:
+                  this.events.filter((e) => e.paymentId === id).length + 1,
+              },
             };
             return Promise.resolve(payment);
           },
