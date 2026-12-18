@@ -29,7 +29,7 @@
   - In src/modules/payments/infrastructure/prisma-payment.repository.ts, `create` and `apply()` write the sequence and the outbox row with the correlation id (research R1, R2).
   - `PaymentEvent` gains `sequence`; src/modules/payments/testing/memory-payments.spec-helper.ts mirrors it.
   - Extend test/payments-repository.e2e-spec.ts: each history entry has exactly one outbox row with the same type and sequence; a rolled-back `withLocked` leaves neither; the correlation id is stored.
-- [ ] T006 Messaging primitives:
+- [X] T006 Messaging primitives:
   - `RabbitMqConnection.onConnected(fn)`.
   - src/infrastructure/messaging/: `topology.ts`, `managed-channel.ts` and `event-publisher.ts`, per research R5 and plan "Publisher" (`mandatory`, per-message confirm, `NO_ROUTE` and timeout results, 5 s channel-open limit), plus messaging.module.ts.
   - Unit tests with a fake channel: per-message results, a return marks that message failed, the time limit fails what is pending, reopening after a close, and `onConnected` runs now and after each reconnect while catching errors.
