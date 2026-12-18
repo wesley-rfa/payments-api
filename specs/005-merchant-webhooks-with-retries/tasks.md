@@ -12,7 +12,7 @@ Every task ends with lint, typecheck, unit and e2e tests passing and one Convent
 ## Phase 2: Foundational
 
 - [X] T003 [P] Domain functions with unit tests in `src/modules/webhooks/domain/`: event types (`*` or explicit), limits, `checkUrl` (FR-002, research R2), `isBlockedAddress` (all ranges of R2 including IPv4-mapped, NAT64, 6to4, Teredo), `sign`/`signatureHeader` (R6), `nextAttemptDelay` (R5, jitter bounds) and `afterAttempt` (next state).
-- [ ] T004 [P] `SecretBox` (AES-256-GCM with the endpoint id as AAD, `v1.` format) and secret generation in `src/modules/webhooks/infrastructure/secret-box.ts`, with round-trip, wrong-key, tamper and wrong-endpoint tests.
+- [X] T004 [P] `SecretBox` (AES-256-GCM with the endpoint id as AAD, `v1.` format) and secret generation in `src/modules/webhooks/infrastructure/secret-box.ts`, with round-trip, wrong-key, tamper and wrong-endpoint tests.
 - [ ] T005 Pass the message correlation id to `EventConsumer.handle(event, tx, meta)` in `src/infrastructure/messaging/event-consumer.ts`; update the summary consumer and tests.
 
 ## Phase 3: User Story 1 — register an endpoint and receive signed events (P1)
