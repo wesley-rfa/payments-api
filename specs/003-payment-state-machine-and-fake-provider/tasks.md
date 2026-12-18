@@ -49,7 +49,7 @@
 ## Phase 7: User Story 5 - History (P2)
 
 - [X] T014 [US5] Implement src/modules/payments/application/list-payment-events.ts and `GET /v1/payments/:id/events` (`pageQuerySchema`, oldest first, `PaymentEventView`); test/payment-events.e2e-spec.ts: created → authorized → captured in order with from/to statuses; failed entry carries `failureCode`; pagination with a cursor; rejected transitions and outages add nothing; SC-004 (folding the history reproduces the status for every payment touched in the suite)
-- [ ] T015 [US5] Extend test/isolation.e2e-spec.ts: confirm, capture, cancel and events of another merchant's payment answer exactly like an unknown id and change nothing
+- [X] T015 [US5] Extend test/isolation.e2e-spec.ts: confirm, capture, cancel and events of another merchant's payment answer exactly like an unknown id and change nothing
 
 ## Phase 8: Polish & Cross-Cutting
 

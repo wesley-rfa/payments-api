@@ -8,7 +8,12 @@ import {
   type OnboardedMerchant,
   onboardMerchant,
 } from './support/merchants.js';
-import { PAYMENT_BODY, postPayment } from './support/payments.js';
+import {
+  confirmWith,
+  PAYMENT_BODY,
+  paymentAction,
+  postPayment,
+} from './support/payments.js';
 
 /** The parts of a Problem Details body that may legitimately differ. */
 const comparable = (res: request.Response) => ({
@@ -142,6 +147,62 @@ describe('Tenant isolation (e2e, User Story 4)', () => {
       expect([fromA.status, fromB.status]).toEqual([201, 201]);
       expect(fromB.headers['idempotent-replayed']).toBeUndefined();
       expect(fromA.body.id).not.toBe(fromB.body.id);
+    });
+
+    describe("transitions and history of B's payment (SC-006)", () => {
+      let bAuthorized: string;
+
+      beforeAll(async () => {
+        bAuthorized = (await postPayment(http, b.key, PAYMENT_BODY)).body
+          .id as string;
+        await confirmWith(http, b.key, bAuthorized, 'pm_test_success');
+      });
+
+      const asAOn = {
+        confirm: (id: string) =>
+          confirmWith(http, a.key, id, 'pm_test_success'),
+        capture: (id: string) => paymentAction(http, a.key, id, 'capture'),
+        cancel: (id: string) => paymentAction(http, a.key, id, 'cancel'),
+        events: (id: string) =>
+          request(http)
+            .get(`/v1/payments/${id}/events`)
+            .set('authorization', bearer(a.key)),
+      };
+
+      it.each(['confirm', 'capture', 'cancel', 'events'] as const)(
+        'answers %s exactly like an unknown id and changes nothing',
+        async (action) => {
+          // A pending payment for confirm, an authorized one for capture and cancel.
+          const target = action === 'confirm' ? bPayment : bAuthorized;
+          const before = await prisma.payment.findUniqueOrThrow({
+            where: { id: target },
+          });
+          const eventsBefore = await prisma.paymentEvent.count({
+            where: { paymentId: target },
+          });
+
+          const foreign = await asAOn[action](target);
+          const unknown = await asAOn[action](randomUUID());
+
+          expect(foreign.status).toBe(404);
+          expect(foreign.body.code).toBe('RESOURCE_NOT_FOUND');
+          expect(comparable(foreign)).toEqual(comparable(unknown));
+          expect(
+            await prisma.payment.findUniqueOrThrow({ where: { id: target } }),
+          ).toEqual(before);
+          expect(
+            await prisma.paymentEvent.count({ where: { paymentId: target } }),
+          ).toBe(eventsBefore);
+          expect(
+            await prisma.fakeProviderOperation.count({
+              where: {
+                paymentReference: target,
+                operation: { not: 'authorize' },
+              },
+            }),
+          ).toBe(0);
+        },
+      );
     });
   });
 });
