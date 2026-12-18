@@ -81,7 +81,7 @@
 
 ## Phase 6: User Story 4 - Failing messages (P2)
 
-- [ ] T013 [US4] Write test/event-consumer-dlq.e2e-spec.ts, using the isolated stack:
+- [X] T013 [US4] Write test/event-consumer-dlq.e2e-spec.ts, using the isolated stack:
   - a malformed message reaches `payments.summary.dlq` after `CONSUMER_MAX_ATTEMPTS`, with `x-attempt`, `x-error` and the original `messageId`, while 100 valid events are processed meanwhile (SC-007);
   - a message whose processing fails once (a test hook on the consumer) is processed once and is not dead-lettered;
   - a transient error (simulated busy database) does not use up attempts.
