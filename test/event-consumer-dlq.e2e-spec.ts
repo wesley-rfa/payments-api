@@ -38,11 +38,18 @@ describe('Failing event messages (e2e, feature 004)', () => {
     http = app.getHttpServer();
     tap = await openEventTap(stack.rabbitmqUrl);
     model = await connect(stack.rabbitmqUrl);
+    // The consumer declares its queues on start. A failed check closes the
+    // channel it ran on, so each try uses a fresh one.
+    await vi.waitFor(
+      async () => {
+        const probe = await model.createChannel();
+        probe.on('error', () => undefined);
+        await probe.checkQueue('payments.summary.dlq');
+        await probe.close();
+      },
+      { timeout: 30_000, interval: 200 },
+    );
     channel = await model.createChannel();
-    // The consumer declares its queues on start.
-    await vi.waitFor(() => channel.checkQueue('payments.summary.dlq'), {
-      timeout: 15_000,
-    });
   }, 180_000);
   afterAll(async () => {
     await model?.close().catch(() => undefined);
