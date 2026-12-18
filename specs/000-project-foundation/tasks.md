@@ -54,7 +54,7 @@ description: "Task list for 000-project-foundation"
 - [X] T012 [US1] Add the Redis module in src/infrastructure/redis/redis.module.ts (ioredis from `REDIS_URL`, reconnect strategy, `enableOfflineQueue: false`, error listener, `quit` in `onApplicationShutdown`) and register it in src/app.module.ts
 - [X] T013 [US1] Add `RabbitMqConnection` in src/infrastructure/rabbitmq/rabbitmq.connection.ts and src/infrastructure/rabbitmq/rabbitmq.module.ts (research R8: amqplib built-in recovery with capped exponential backoff, `connect`/`disconnect`/`error` listeners, `isConnected()`, close in `onApplicationShutdown`) with unit tests for state tracking; register in src/app.module.ts
 - [X] T014 [US1] Add `GET /health/live` (VERSION_NEUTRAL) in src/health/health.controller.ts and src/health/health.module.ts; e2e test in test/health.e2e-spec.ts (200 `{status:"ok"}`, `X-Request-Id` present)
-- [ ] T015 [US1] Add the multi-stage Dockerfile and .dockerignore (research R14: build stage with Prisma CLI, runtime `npm ci --omit=dev --ignore-scripts`, generated client and i18n assets copied, non-root `node`, HEALTHCHECK on /health/live)
+- [X] T015 [US1] Add the multi-stage Dockerfile and .dockerignore (research R14: build stage with Prisma CLI, runtime `npm ci --omit=dev --ignore-scripts`, generated client and i18n assets copied, non-root `node`, HEALTHCHECK on /health/live)
 - [ ] T016 [US1] Add docker-compose.yml (research R14): postgres:19-alpine 5434, redis:8.12-alpine 6381, rabbitmq:4.4-management-alpine 5673/15673, healthchecks, `migrate` service on the build target, `api` on 3100 with in-network URLs in `environment:`; verify `docker compose up -d --build`, `/health/live`, and `docker compose down` manually
 
 **Checkpoint**: US1 works on its own
