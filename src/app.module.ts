@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AppConfigModule } from './config/config.module.js';
 import { PrismaModule } from './infrastructure/prisma/prisma.module.js';
+import { RabbitMqModule } from './infrastructure/rabbitmq/rabbitmq.module.js';
 import { RedisModule } from './infrastructure/redis/redis.module.js';
 import { AppI18nModule } from './shared/i18n/app-i18n.module.js';
 import { AppLoggerModule } from './shared/logging/logger.module.js';
@@ -12,6 +13,7 @@ import { AppLoggerModule } from './shared/logging/logger.module.js';
     AppI18nModule,
     PrismaModule,
     RedisModule,
+    RabbitMqModule,
   ],
 })
 export class AppModule {}
