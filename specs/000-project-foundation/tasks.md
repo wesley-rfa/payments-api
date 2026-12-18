@@ -67,7 +67,7 @@ description: "Task list for 000-project-foundation"
 
 **Independent Test**: start the built app with one setting missing and one invalid → exit 1, both named, no values
 
-- [ ] T017 [US2] In src/main.ts catch `ConfigValidationError` from `NestFactory.create`, print its message once to stderr and `process.exit(1)` (no Nest stack trace, no abort)
+- [X] T017 [US2] In src/main.ts catch `ConfigValidationError` from `NestFactory.create`, print its message once to stderr and `process.exit(1)` (no Nest stack trace, no abort)
 - [ ] T018 [US2] Add test/config.e2e-spec.ts that builds once and spawns `node dist/main.js` with an explicit env and a temporary `cwd`: missing `DATABASE_URL` + `PORT=abc` → exit 1, both names in stderr; a secret value in another invalid setting is not printed; all required settings empty (empty config) → all three listed
 
 **Checkpoint**: US2 works on its own
