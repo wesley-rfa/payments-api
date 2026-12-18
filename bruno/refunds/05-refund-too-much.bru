@@ -1,0 +1,37 @@
+meta {
+  name: Refund more than is left
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/v1/payments/{{refundPaymentId}}/refunds
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+headers {
+  Idempotency-Key: {{refundKey}}
+}
+
+body:json {
+  { "amount": 800 }
+}
+
+script:pre-request {
+  bru.setVar("refundKey", `refund-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+}
+
+assert {
+  res.status: eq 409
+  res.body.code: eq REFUND_EXCEEDS_REFUNDABLE
+  res.body.details.refundableAmount: eq 700
+}
+
+docs {
+  details.refundableAmount says how much can still be refunded, in minor units.
+}

@@ -1,0 +1,24 @@
+meta {
+  name: Capture it
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/v1/payments/{{refundPaymentId}}/capture
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.status: eq captured
+}
+
+docs {
+  Only a captured payment can be refunded.
+}

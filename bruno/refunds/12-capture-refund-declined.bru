@@ -1,0 +1,19 @@
+meta {
+  name: Capture it
+  type: http
+  seq: 12
+}
+
+post {
+  url: {{baseUrl}}/v1/payments/{{declinedRefundPaymentId}}/capture
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+assert {
+  res.status: eq 200
+}

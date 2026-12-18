@@ -1,0 +1,20 @@
+meta {
+  name: Read one refund
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{baseUrl}}/v1/refunds/{{refundId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.amount: eq 300
+}

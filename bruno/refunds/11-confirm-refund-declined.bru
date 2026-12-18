@@ -1,0 +1,27 @@
+meta {
+  name: Confirm with pm_test_refund_declined
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{baseUrl}}/v1/payments/{{declinedRefundPaymentId}}/confirm
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+body:json {
+  { "paymentMethod": "pm_test_refund_declined" }
+}
+
+assert {
+  res.status: eq 200
+}
+
+docs {
+  This token authorizes and captures like pm_test_success; only its refunds are declined.
+}
