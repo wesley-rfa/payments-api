@@ -315,6 +315,11 @@ describe('Refund repository (e2e)', () => {
         delayMs: 0,
         lastError: 'unavailable',
       });
+      // Oldest due first: other files' due refunds cannot push it out of the batch.
+      await prisma.refund.update({
+        where: { id: lease.refund.id },
+        data: { nextAttemptAt: new Date('2000-01-01T00:00:00Z') },
+      });
       const claimed = await refunds.claimDue(100, LEASE_MS);
       const mine = claimed.filter((c) => c.refund.id === lease.refund.id);
       expect(mine).toHaveLength(1);

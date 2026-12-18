@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { PrismaService } from '../src/infrastructure/prisma/prisma.service.js';
 import { FinishRefund } from '../src/modules/payments/application/finish-refund.js';
-import { RefundRepository } from '../src/modules/payments/domain/ports.js';
+import { toRefund } from '../src/modules/payments/infrastructure/prisma-refund.repository.js';
 import {
   replayRefundedAmount,
   replayStatus,
@@ -331,17 +331,17 @@ describe('Refund retries never refund twice (e2e, User Story 3)', () => {
     expect(replay.body).toEqual(res.body);
 
     // The worker's next attempt asks the provider again with the same key.
-    await prisma.refund.update({
+    // The lease is written here rather than claimed: other files claim due
+    // refunds of the shared database at the same time.
+    const leaseToken = randomUUID();
+    const row = await prisma.refund.update({
       where: { id: res.body.id },
-      data: { nextAttemptAt: new Date(), lockedUntil: null, leaseToken: null },
+      data: { lockedUntil: new Date(Date.now() + 30_000), leaseToken },
     });
-    const refunds = app.get(RefundRepository);
     const finish = app.get(FinishRefund);
-    const leases = (await refunds.claimDue(100, 30_000)).filter(
-      (lease) => lease.refund.id === res.body.id,
-    );
-    expect(leases).toHaveLength(1);
-    await expect(finish.execute(leases[0])).resolves.toMatchObject({
+    await expect(
+      finish.execute({ refund: toRefund(row), leaseToken }),
+    ).resolves.toMatchObject({
       status: 'succeeded',
       attempts: 2,
     });
