@@ -578,8 +578,8 @@ One entry per relevant decision: context, decision, alternatives, consequence. N
 
 ## 071 — Give up only after a definite "unavailable"
 
-- **Decision:** An unknown answer counts an attempt. After `REFUND_MAX_ATTEMPTS` (default 8, at least 2) the refund fails with `provider_unavailable` only if the last answer was "unavailable", which means the provider did nothing. If the last answer was a timeout, the provider may have refunded, so the refund stays `pending` at the longest wait and a warning is logged.
-- **Alternatives:** Fail after the last attempt whatever happened (could tell the merchant "failed" for money that was actually returned).
+- **Decision:** An unknown answer counts an attempt. After `REFUND_MAX_ATTEMPTS` (default 8, at least 2) the refund fails with `provider_unavailable` only if every unknown answer was "unavailable", which means the provider did nothing. If any attempt timed out, the provider may have refunded (an "unavailable" later does not undo that), so the refund stays `pending` at the longest wait and a warning is logged. `last_error` remembers it: once `timeout`, it never goes back to `unavailable`.
+- **Alternatives:** Fail after the last attempt whatever happened (could tell the merchant "failed" for money that was actually returned); look only at the last attempt (found in the PR review: a timeout followed by outages would release the amount, and a second refund could pay the customer twice).
 - **Consequence:** The API never reports a refund as failed while the money might have moved. A refund stuck in timeouts needs a person (open question 21).
 
 ## 072 — A payment stays `captured` until it is fully refunded

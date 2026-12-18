@@ -28,6 +28,7 @@ const refund: Refund = {
   failureCode: null,
   providerReference: null,
   attempts: 0,
+  lastError: null,
   createdAt: NOW,
   updatedAt: NOW,
   succeededAt: null,

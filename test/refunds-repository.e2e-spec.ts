@@ -137,6 +137,21 @@ describe('Refund repository (e2e)', () => {
       ).rejects.toBeInstanceOf(InvalidTransitionError);
     });
 
+    it('does not find an unknown payment even with a key already used', async () => {
+      const merchantId = await merchant();
+      const paymentId = await captured(merchantId);
+      await reserved(merchantId, paymentId, 'r1', 100);
+      await expect(
+        refunds.reserve(
+          merchantId,
+          crypto.randomUUID(),
+          'r1',
+          { amount: 100 },
+          LEASE_MS,
+        ),
+      ).resolves.toEqual({ kind: 'payment_not_found' });
+    });
+
     it('does not find another merchant’s payment', async () => {
       const paymentId = await captured(await merchant());
       await expect(
@@ -326,6 +341,33 @@ describe('Refund repository (e2e)', () => {
       expect(mine[0].leaseToken).not.toBe(lease.leaseToken);
       const again = await refunds.claimDue(100, LEASE_MS);
       expect(again.some((c) => c.refund.id === lease.refund.id)).toBe(false);
+    });
+
+    it('takes over a refund whose holder stopped with the lease, and fences the old holder out', async () => {
+      const merchantId = await merchant();
+      const paymentId = await captured(merchantId);
+      const lease = await reserved(merchantId, paymentId, 'r1', 100);
+      // The request's instance died mid-call: its lease is still set, and expires.
+      await prisma.refund.update({
+        where: { id: lease.refund.id },
+        data: {
+          lockedUntil: new Date(Date.now() - 1_000),
+          nextAttemptAt: new Date('2000-01-01T00:00:00Z'),
+        },
+      });
+      const mine = (await refunds.claimDue(100, LEASE_MS)).filter(
+        (c) => c.refund.id === lease.refund.id,
+      );
+      expect(mine).toHaveLength(1);
+      await expect(
+        refunds.finish(lease, { kind: 'succeed', providerReference: 'old' }),
+      ).resolves.toMatchObject({ status: 'pending', attempts: 0 });
+      await expect(
+        refunds.finish(mine[0], { kind: 'succeed', providerReference: 'new' }),
+      ).resolves.toMatchObject({
+        status: 'succeeded',
+        providerReference: 'new',
+      });
     });
 
     it('leaves a refund leased by its request alone', async () => {

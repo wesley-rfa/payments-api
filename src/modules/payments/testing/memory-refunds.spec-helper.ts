@@ -35,6 +35,10 @@ export class MemoryRefunds extends RefundRepository {
     idempotencyKey: string,
     request: RefundRequest,
   ): Promise<RefundReservation> {
+    const payment = this.payment;
+    if (payment.id !== paymentId || payment.merchantId !== merchantId) {
+      return Promise.resolve({ kind: 'payment_not_found' });
+    }
     const byKey = this.rows.find(
       (r) => r.merchantId === merchantId && r.key === idempotencyKey,
     );
@@ -44,10 +48,6 @@ export class MemoryRefunds extends RefundRepository {
           ? { kind: 'existing', refund: this.view(byKey) }
           : { kind: 'key_mismatch' },
       );
-    }
-    const payment = this.payment;
-    if (payment.id !== paymentId || payment.merchantId !== merchantId) {
-      return Promise.resolve({ kind: 'payment_not_found' });
     }
     if (!canTransition(payment.status, 'refund')) {
       return Promise.reject(
@@ -77,6 +77,7 @@ export class MemoryRefunds extends RefundRepository {
       failureCode: null,
       providerReference: null,
       attempts: 0,
+      lastError: null,
       createdAt: now,
       updatedAt: now,
       succeededAt: null,
@@ -113,6 +114,8 @@ export class MemoryRefunds extends RefundRepository {
         now,
       );
       this.payment = { ...this.payment, ...changes };
+    } else if (outcome.kind === 'retry') {
+      row.lastError = outcome.lastError;
     } else if (outcome.kind === 'fail') {
       Object.assign(row, {
         status: 'failed',

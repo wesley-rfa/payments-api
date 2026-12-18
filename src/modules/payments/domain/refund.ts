@@ -30,6 +30,11 @@ export interface Refund {
   providerReference: string | null;
   /** Provider attempts so far, the request's own included. */
   attempts: number;
+  /**
+   * The last unknown outcome (internal). Once `timeout`, it stays `timeout`:
+   * the provider may have refunded, so the refund is never given up (FR-009).
+   */
+  lastError: string | null;
   createdAt: Date;
   updatedAt: Date;
   succeededAt: Date | null;
@@ -82,8 +87,9 @@ export function sameRefundRequest(
   paymentId: string,
   request: RefundRequest,
 ): boolean {
+  // The database stores UUIDs in lower case; a request may send upper case.
   return (
-    existing.paymentId === paymentId &&
+    existing.paymentId === paymentId.toLowerCase() &&
     existing.requestedAmount === (request.amount ?? null) &&
     existing.reason === (request.reason ?? null)
   );
@@ -115,14 +121,16 @@ export type RefundResolution =
     };
 
 /**
- * `attempts` counts the attempt that just ended. Giving up is only safe after
- * a definite "unavailable": after a timeout the money may have moved, so the
- * refund stays pending at the longest wait (FR-009).
+ * `attempts` counts the attempt that just ended. Giving up is only safe when
+ * every unknown outcome was a definite "unavailable": after any timeout the
+ * money may have moved, so the refund stays pending at the longest wait
+ * (FR-009). `everTimedOut` says an earlier attempt timed out.
  */
 export function resolveAttempt(
   outcome: RefundAttemptOutcome,
   attempts: number,
   schedule: RefundRetrySchedule,
+  everTimedOut = false,
   random: () => number = Math.random,
 ): RefundResolution {
   if (outcome.kind === 'succeeded') {
@@ -132,13 +140,13 @@ export function resolveAttempt(
     return { kind: 'fail', failureCode: 'refund_declined' };
   }
   const exhausted = attempts >= schedule.maxAttempts;
-  if (exhausted && outcome.reason === 'unavailable') {
+  if (exhausted && outcome.reason === 'unavailable' && !everTimedOut) {
     return { kind: 'fail', failureCode: 'provider_unavailable' };
   }
   return {
     kind: 'retry',
     delayMs: nextAttemptDelay(attempts, schedule, random),
-    lastError: outcome.reason,
+    lastError: everTimedOut ? 'timeout' : outcome.reason,
     needsAttention: exhausted,
   };
 }

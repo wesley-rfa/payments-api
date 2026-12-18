@@ -115,6 +115,7 @@ export class FinishRefund {
       outcome,
       refund.attempts + 1,
       this.schedule(),
+      refund.lastError === 'timeout',
     );
     switch (resolution.kind) {
       case 'succeed':
@@ -126,10 +127,11 @@ export class FinishRefund {
         return {
           kind: 'fail',
           failureCode: resolution.failureCode,
+          // A decline keeps an earlier unknown outcome, for diagnosis.
           lastError:
             resolution.failureCode === 'provider_unavailable'
               ? 'unavailable'
-              : null,
+              : refund.lastError,
         };
       case 'retry':
         if (resolution.needsAttention) {

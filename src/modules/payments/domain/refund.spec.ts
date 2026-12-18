@@ -23,6 +23,7 @@ const refund = (fields: Partial<Refund> = {}): Refund => ({
   failureCode: null,
   providerReference: null,
   attempts: 0,
+  lastError: null,
   createdAt: NOW,
   updatedAt: NOW,
   succeededAt: null,
@@ -82,6 +83,9 @@ describe('sameRefundRequest', () => {
     expect(sameRefundRequest(existing, 'p-2', { reason: 'duplicate' })).toBe(
       false,
     );
+    expect(sameRefundRequest(existing, 'P-1', { reason: 'duplicate' })).toBe(
+      true,
+    );
   });
 });
 
@@ -109,6 +113,7 @@ describe('resolveAttempt', () => {
         { kind: 'unknown', reason: 'timeout' },
         2,
         schedule,
+        false,
         () => 1,
       ),
     ).toEqual({
@@ -128,12 +133,30 @@ describe('resolveAttempt', () => {
     });
   });
 
+  it('never gives up after an earlier timeout, even if the last attempt was unavailable', () => {
+    expect(
+      resolveAttempt(
+        { kind: 'unknown', reason: 'unavailable' },
+        3,
+        schedule,
+        true,
+        () => 1,
+      ),
+    ).toEqual({
+      kind: 'retry',
+      delayMs: 4_000,
+      lastError: 'timeout',
+      needsAttention: true,
+    });
+  });
+
   it('keeps a refund whose last attempt timed out pending at the longest wait', () => {
     expect(
       resolveAttempt(
         { kind: 'unknown', reason: 'timeout' },
         9,
         schedule,
+        false,
         () => 1,
       ),
     ).toEqual({

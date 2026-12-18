@@ -45,6 +45,7 @@ export const toRefund = (row: RefundRow): Refund => ({
   failureCode: row.failureCode as RefundFailureCode | null,
   providerReference: row.providerReference,
   attempts: row.attempts,
+  lastError: row.lastError,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
   succeededAt: row.succeededAt,
@@ -98,11 +99,13 @@ export class PrismaRefundRepository extends RefundRepository {
       merchantId,
       paymentId,
       async (tx, locked): Promise<RefundReservation> => {
-        // The key first: a repeated request is answered even after the
+        // An unknown or another merchant's payment is answered like any
+        // unknown id, whatever the key (FR-017).
+        if (!locked) return { kind: 'payment_not_found' };
+        // Then the key: a repeated request is answered even after the
         // payment moved on (research R7).
         const byKey = await this.byKey(tx, merchantId, idempotencyKey);
         if (byKey) return this.answerFor(byKey, paymentId, request);
-        if (!locked) return { kind: 'payment_not_found' };
         const { payment } = locked;
         if (!canTransition(payment.status, 'refund')) {
           throw new InvalidTransitionError(payment.status, 'refund');

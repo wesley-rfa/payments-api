@@ -123,7 +123,7 @@ and never translated; `title`, `detail` and field `message`s follow the `Accept-
 
 - **Status:** 409
 - **Title (en):** Invalid payment transition
-- **When:** The action (`confirm`, `capture`, `cancel`, `refund`) is not allowed from the payment's current status; a refund needs a `captured` payment. The detail names both. Nothing changes.
+- **When:** The action (`confirm`, `capture`, `cancel`, `refund`) is not allowed from the payment's current status; a refund needs a `captured` payment. The detail names both, and `details` carries `currentStatus` and `action`. Nothing changes.
 
 ## REFUND_EXCEEDS_REFUNDABLE
 

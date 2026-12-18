@@ -208,6 +208,26 @@ describe('FinishRefund', () => {
     });
   });
 
+  it('never gives up after an earlier timeout, even when the last attempt is unavailable', async () => {
+    const { refunds, provider, finish, refund } = setup({}, 2);
+    provider.refund.mockRejectedValueOnce(
+      new ProviderUnavailableError('timeout'),
+    );
+    const { refund: pending } = await refund('r1');
+    expect(refunds.rows[0].lastError).toBe('timeout');
+    provider.refund.mockRejectedValueOnce(
+      new ProviderUnavailableError('unavailable'),
+    );
+    refunds.rows[0].leaseToken = 'worker';
+    await expect(
+      finish.execute({
+        refund: { ...pending, attempts: 1, lastError: 'timeout' },
+        leaseToken: 'worker',
+      }),
+    ).resolves.toMatchObject({ status: 'pending', attempts: 2 });
+    expect(refunds.rows[0].lastError).toBe('timeout');
+  });
+
   it('keeps a refund whose last attempt timed out pending', async () => {
     const { refunds, provider, finish, refund } = setup({}, 2);
     provider.refund.mockRejectedValue(new ProviderUnavailableError('timeout'));
