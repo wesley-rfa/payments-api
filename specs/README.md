@@ -8,7 +8,7 @@ One folder per feature, created by `/speckit-specify` (`specs/NNN-name/` with `s
 | 001 | merchants-and-api-keys | done |
 | 002 | create-payment-with-idempotency | done |
 | 003 | payment-state-machine-and-fake-provider | done |
-| 004 | outbox-and-domain-events | planned |
+| 004 | outbox-and-domain-events | done |
 | 005 | merchant-webhooks-with-retries | planned |
 | 006 | refunds | planned |
 | 007 | observability-and-openapi | planned |

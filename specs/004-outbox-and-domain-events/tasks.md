@@ -90,7 +90,7 @@
 
 - [X] T014 [P] Implement src/infrastructure/outbox/outbox.purge.ts (research R8) with unit tests. E2E: old published rows and old inbox rows are deleted, and unpublished rows are kept.
 - [X] T015 [P] Add the Bruno request bruno/payments/15-payment-summary.bru, and run the collection against the compose stack.
-- [ ] T016 Record decisions in docs/decisions.md:
+- [X] T016 Record decisions in docs/decisions.md:
   - outbox in the same transaction, aggregate-agnostic;
   - per-payment sequence;
   - envelope, snapshot and correlation id;

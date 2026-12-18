@@ -412,3 +412,64 @@ One entry per relevant decision: context, decision, alternatives, consequence. N
 - **Decision:** `SHUTDOWN_TIMEOUT_MS` now defaults to 20 s, above the 15 s transaction limit, and Docker gets `stop_grace_period: 25s`. Lower values are still accepted (the shutdown test uses 1 s), so this is a default, not a startup check.
 - **Why:** Forcing exit in the middle of a transition, after the provider acted, would leave the payment behind the provider. Provider idempotency makes that recoverable, but there is no reason to cause it.
 - **Consequence:** A rolling deploy can take up to 20 s per instance in the worst case.
+
+## 047 — Events are written in the same transaction as the change (transactional outbox)
+
+- **Context:** Other parts of the system (the summary now, webhooks in 005) must learn about every payment change. Publishing to RabbitMQ right after the database commit can lose an event: the process can die between the two, or the broker can be down. Publishing before the commit can announce a change that is then rolled back.
+- **Decision:** Every payment change inserts a row into `outbox_events` in the same transaction as the change and its history entry. If the transaction rolls back, the event never existed. A separate relay sends the rows to RabbitMQ later. The table does not know about payments: it has `aggregate_type` and `aggregate_id`, so refunds and webhooks reuse it without a migration.
+- **Alternatives:** Publish after commit (loses events); a distributed transaction between Postgres and RabbitMQ (not supported, slow); change data capture with Debezium (one more system to run); `@nestjs/outbox` (first-party, but here the goal is to show and explain each step).
+- **Consequence:** Delivery is at least once, never "at most once". Consumers must handle duplicates (decision 052).
+
+## 048 — Each payment's events are numbered
+
+- **Decision:** `payment_events` gains a `sequence` (1 for `created`, then +1 per change), unique per payment. It is taken as `max + 1` while the payment row is locked, so two changes never get the same number. Existing history was numbered by a migration, `created` first.
+- **Why:** RabbitMQ does not keep order across retries and redeliveries. With the number, a consumer knows that event 3 is newer than event 2 even if it arrives first.
+- **Consequence:** Consumers compare numbers instead of trusting arrival order.
+
+## 049 — A versioned envelope that carries the whole payment
+
+- **Decision:** Every event has the same envelope: `id` (UUID v7), `type` (`payment.captured`), `version` (1), `occurredAt`, `merchantId`, `sequence`, `paymentId`, `previousStatus`, and `data.payment`, a snapshot of the payment as the API returns it after the change. The request id travels as the message's `correlationId`, so one request can be followed from the HTTP log to every consumer's log. The JSON schema is in `specs/004-outbox-and-domain-events/contracts/`.
+- **Why the whole payment:** A consumer never has to call back to the API to know the current state, and the newest event alone is enough to rebuild it.
+- **Versioning:** New fields can be added to version 1. Removing or changing a field means a new `version`, published next to the old one until consumers move.
+
+## 050 — The relay: leases, `mandatory` and publisher confirms
+
+- **Decision:** Every API instance runs the relay. Each round:
+  1. claims up to 100 waiting rows with `UPDATE … WHERE id IN (SELECT … FOR UPDATE SKIP LOCKED) RETURNING`, setting a 30 s lease. Two instances never claim the same row, and no lock is held while talking to the broker;
+  2. publishes them with `mandatory: true` on a confirm channel;
+  3. marks the confirmed ones as published. A broker "no" (nack, or no queue for the message) counts an attempt and waits 1 s, then 2 s, 4 s… up to 60 s. An unknown result (timeout, lost connection) only releases the lease, without counting an attempt.
+- **Alternatives:** Hold `FOR UPDATE` during the publish (a slow broker holds database locks); a separate relay process (one more thing to deploy; the lease already makes many relays safe); polling with `LISTEN/NOTIFY` (faster, but more code for a few hundred milliseconds).
+- **Consequence:** If the broker is down, events wait in the table and leave when it returns, in order per payment. A crash between publish and "mark as published" sends the event twice, which consumers handle.
+
+## 051 — Retry queue and dead-letter queue for each consumer
+
+- **Decision:** Exchange `payments.events` (topic). Each consumer `C` has three queues: `C` (bound to its patterns), `C.retry` (no reader; expired messages go back to `C`) and `C.dlq`. When handling fails, the consumer republishes the message to `C.retry` with a per-message delay (1 s, 2 s, 4 s…) and `x-attempt`, waits for the broker's confirm, and only then acks the original. After 5 attempts the message goes to `C.dlq` with `x-attempt` and `x-error`. A busy or unreachable database does not count as an attempt: it is not the message's fault.
+- **Alternatives:** `nack` with requeue (instant hot loop, no count); the delayed-message plugin (not in the official image); quorum queues' delivery limit (no delay between attempts).
+- **Redrive:** after fixing the cause, move the messages from `C.dlq` back to `C` (management UI, "Move messages"). The inbox makes it safe.
+- **Known limit:** RabbitMQ expires only the message at the head of a queue, so a short delay can wait behind a longer one in `C.retry`.
+- **Consequence:** One bad message never blocks the others, and nothing is lost: if even the republish fails, the message is returned to the queue.
+
+## 052 — Idempotent consumers with an inbox table
+
+- **Decision:** `processed_events (consumer, event_id)` is the primary key. A consumer inserts the pair with `ON CONFLICT DO NOTHING` and applies its effect in the same transaction. If the insert did nothing, the event was already handled and is only acked. The ack happens after the commit. Two copies handled at the same moment: the second waits on the unique index and then sees the conflict.
+- **Concurrency:** `prefetch` 2 per consumer and instance, so a backlog uses at most two database connections.
+- **Consequence:** Duplicates (from the relay or from redrives) are counted once.
+
+## 053 — The summary keeps each payment's latest state, not counters
+
+- **Decision:** `payment_summary_entries` has one row per payment with its latest known status and sequence. An event updates it only if its sequence is higher. `GET /v1/payment-summary` groups the caller's rows by currency and status.
+- **Why not `+1`/`-1` counters:** with events out of order or payments created before 004 (no `created` event), counters can go negative forever. With per-payment state, order does not matter and nothing is ever negative.
+- **Cost:** one row per payment. Fine at this scale; millions of payments per merchant would need pre-aggregation.
+- **Consequence:** The summary is eventually consistent: a few seconds behind the requests.
+
+## 054 — Each messaging test file gets its own broker and database
+
+- **Decision:** The relay and consumers are off in the shared test setup. Each feature-004 e2e file starts its own RabbitMQ container and its own migrated database on the shared Postgres, and turns them on.
+- **Why:** With one shared broker, the relay of one file would publish another file's events, and pausing the broker for an outage test would break every other file.
+- **Consequence:** These files take a few seconds more to start, and never interfere with each other.
+
+## 055 — Retention and shutdown budget for events
+
+- **Decision:** Every 10 minutes a job deletes, in batches of 1,000, events published more than 7 days ago and inbox records older than 7 days. Unpublished events are never deleted. On shutdown the relay and the consumers wait at most 2 s each for work in progress; anything cut short is sent again later.
+- **Why 7 days:** much longer than any retry or redelivery, so a duplicate can never arrive after its inbox record is gone.
+- **Consequence:** Shutdown stays under the 20 s watchdog (decision 046).
