@@ -15,6 +15,7 @@ class StubProvider extends PaymentProvider {
   authorize = vi.fn<PaymentProvider['authorize']>();
   capture = vi.fn<PaymentProvider['capture']>().mockResolvedValue(undefined);
   void = vi.fn<PaymentProvider['void']>().mockResolvedValue(undefined);
+  refund = vi.fn<PaymentProvider['refund']>();
 }
 
 const AUTHORIZED: AuthorizeResult = {

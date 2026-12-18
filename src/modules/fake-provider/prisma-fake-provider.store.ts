@@ -57,6 +57,14 @@ class Queries extends FakeProviderStore {
     return row ? toRecord(row) : null;
   }
 
+  async refundedTotal(paymentReference: string): Promise<number> {
+    const total = await this.db.fakeProviderOperation.aggregate({
+      where: { paymentReference, operation: 'refund', outcome: 'succeeded' },
+      _sum: { amount: true },
+    });
+    return Number(total._sum.amount ?? 0n);
+  }
+
   async record(
     operation: NewOperation,
   ): Promise<{ record: OperationRecord; inserted: boolean }> {

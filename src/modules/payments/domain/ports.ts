@@ -89,6 +89,15 @@ export class ProviderRejectedError extends Error {
   }
 }
 
+export interface ProviderRefund {
+  id: string;
+  amount: number;
+}
+
+export type RefundResult =
+  | { outcome: 'succeeded'; reference: string }
+  | { outcome: 'declined'; reference: string };
+
 export interface ProviderPayment {
   id: string;
   amount: number;
@@ -109,4 +118,13 @@ export abstract class PaymentProvider {
 
   /** Releases any authorization for the payment; a no-op when there is none. */
   abstract void(payment: ProviderPayment): Promise<void>;
+
+  /**
+   * Gives `refund.amount` of a captured payment back (feature 006). The key is
+   * the refund's id, so retries of one refund never refund twice.
+   */
+  abstract refund(
+    payment: ProviderPayment,
+    refund: ProviderRefund,
+  ): Promise<RefundResult>;
 }

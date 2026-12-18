@@ -9,6 +9,10 @@ export const TEST_PAYMENT_METHODS = [
   'pm_test_provider_unavailable',
   'pm_test_flaky',
   'pm_test_timeout',
+  // Feature 006: authorize and capture like pm_test_success; only refunds differ.
+  'pm_test_refund_declined',
+  'pm_test_refund_unavailable',
+  'pm_test_refund_timeout',
 ] as const;
 
 export type TestPaymentMethod = (typeof TEST_PAYMENT_METHODS)[number];
@@ -32,7 +36,23 @@ const BEHAVIORS: Record<TestPaymentMethod, TokenBehavior> = {
   pm_test_provider_unavailable: { kind: 'unavailable' },
   pm_test_flaky: { kind: 'flaky' },
   pm_test_timeout: { kind: 'timeout' },
+  pm_test_refund_declined: { kind: 'authorize' },
+  pm_test_refund_unavailable: { kind: 'authorize' },
+  pm_test_refund_timeout: { kind: 'authorize' },
 };
+
+/** What the simulated provider does with a refund of a payment made with a token. */
+export type RefundBehavior = 'refund' | 'decline' | 'unavailable' | 'timeout';
+
+const REFUND_BEHAVIORS: Partial<Record<TestPaymentMethod, RefundBehavior>> = {
+  pm_test_refund_declined: 'decline',
+  pm_test_refund_unavailable: 'unavailable',
+  pm_test_refund_timeout: 'timeout',
+};
+
+/** Every other token refunds normally (research R4 of feature 006). */
+export const refundBehaviorOf = (token: string): RefundBehavior =>
+  isTestPaymentMethod(token) ? (REFUND_BEHAVIORS[token] ?? 'refund') : 'refund';
 
 export const isTestPaymentMethod = (
   value: string,
