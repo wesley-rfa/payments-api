@@ -1,0 +1,20 @@
+meta {
+  name: Get a delivery
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{baseUrl}}/v1/webhook-deliveries/{{deliveryId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.id: eq {{deliveryId}}
+}

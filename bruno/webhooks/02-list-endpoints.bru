@@ -1,0 +1,25 @@
+meta {
+  name: List webhook endpoints
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/v1/webhook-endpoints
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.data[0].id: eq {{endpointId}}
+  res.body.data[0].secret: isUndefined
+}
+
+docs {
+  Newest first, cursor pagination. Secrets never appear in reads.
+}

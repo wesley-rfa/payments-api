@@ -1,0 +1,23 @@
+meta {
+  name: Delete the endpoint
+  type: http
+  seq: 9
+}
+
+delete {
+  url: {{baseUrl}}/v1/webhook-endpoints/{{endpointId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+assert {
+  res.status: eq 204
+}
+
+docs {
+  Its pending deliveries are canceled and nothing more is sent to it.
+}

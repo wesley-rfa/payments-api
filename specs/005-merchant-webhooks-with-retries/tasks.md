@@ -36,7 +36,7 @@ Every task ends with lint, typecheck, unit and e2e tests passing and one Convent
 ## Phase 6: Polish
 
 - [X] T015 Retention job: finished deliveries older than 30 days in batches of 1,000, and pending deliveries of deleted endpoints canceled; unit and e2e tests.
-- [ ] T016 [P] `test/support/receiver-cli.mjs` and Bruno requests `bruno/webhooks/*.bru`; run the collection.
+- [X] T016 [P] `test/support/receiver-cli.mjs` and Bruno requests `bruno/webhooks/*.bru`; run the collection.
 - [ ] T017 Decisions in `docs/decisions.md` (secrets encrypted with AAD, URL policy and SSRF at delivery time, database-driven delivery instead of broker delays, slots and per-endpoint cap, lease tokens, signature format, backoff, dead deliveries as the dead-letter queue, soft delete, `*` subscriptions, advisory lock for the limit, any port); README (roadmap 005, webhook sequence diagram, verifying signatures, endpoints, layout); `specs/README.md`.
 - [ ] T018 Run quickstart.md against the compose stack and the full gate; record the results; stop the stack.
 

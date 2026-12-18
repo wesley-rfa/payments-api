@@ -1,0 +1,30 @@
+meta {
+  name: Register a private address (refused)
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/v1/webhook-endpoints
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+body:json {
+  {
+    "url": "https://169.254.169.254/latest/meta-data"
+  }
+}
+
+assert {
+  res.status: eq 422
+  res.body.code: eq WEBHOOK_URL_NOT_ALLOWED
+}
+
+docs {
+  Loopback, private, link-local and reserved addresses are refused on registration and checked again on every attempt (SSRF).
+}
