@@ -24,7 +24,7 @@
 
 ## Phase 2: Foundational
 
-- [ ] T004 Domain: src/modules/payments/domain/payment-snapshot.ts (`toPaymentSnapshot`, reused by `toPaymentView`) and src/modules/payments/domain/payment-domain-event.ts (event type per history type, `buildPaymentEventRecord`, `toEnvelope(record)` per contracts/payment-event.schema.json). Unit tests check the envelope's required fields and values.
+- [X] T004 Domain: src/modules/payments/domain/payment-snapshot.ts (`toPaymentSnapshot`, reused by `toPaymentView`) and src/modules/payments/domain/payment-domain-event.ts (event type per history type, `buildPaymentEventRecord`, `toEnvelope(record)` per contracts/payment-event.schema.json). Unit tests check the envelope's required fields and values.
 - [ ] T005 Repository writes events:
   - In src/modules/payments/infrastructure/prisma-payment.repository.ts, `create` and `apply()` write the sequence and the outbox row with the correlation id (research R1, R2).
   - `PaymentEvent` gains `sequence`; src/modules/payments/testing/memory-payments.spec-helper.ts mirrors it.
