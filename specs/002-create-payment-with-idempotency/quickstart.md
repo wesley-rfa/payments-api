@@ -42,5 +42,11 @@ Expected: `50 201`, and one payment with `amount 500 USD` in the list.
 
 ## Success criteria checks
 
-- SC-001: covered by the e2e suite (50 concurrent requests).
-- SC-005: measured in the e2e suite (200 sequential replays with a high rate limit); on the compose stack the default limit is 100 requests per minute per key.
+- SC-001: covered by the e2e suite (50 concurrent requests, one payment, identical bodies) and by the
+  concurrent `curl` step above on the compose stack.
+- SC-005: measured on the compose stack with 80 sequential replays (under the 100 requests per minute
+  per key of the local `.env`). The e2e suite only guards the median, because other test files share
+  the CPU while it runs.
+
+Results on 2026-12-18 (local machine, compose stack): 50 concurrent requests → 50 × `201`, 1 payment;
+replay latency p50 2.3 ms, p95 3.6 ms, max 6.2 ms.

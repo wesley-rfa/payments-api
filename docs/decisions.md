@@ -313,7 +313,7 @@ One entry per relevant decision: context, decision, alternatives, consequence. N
   - Only 2xx results are stored, as text (`TEXT`, not `JSONB`, which reorders keys), so a replay is byte-identical to the original.
   - A response with a new API key is stored with `key: null`. A replay therefore never shows the secret again.
 - **Constitution deviation:** principle IV says retries get "the original result", and principle VI says only hashes of keys are stored. A replay of a key creation cannot satisfy both, so VI wins. Open question 10 asks whether the platform should keep the secret encrypted for a short time instead.
-- **Consequence:** Replays answer in about 4 ms at p95 locally (SC-005 target: 50 ms).
+- **Consequence:** Replays answer in about 4 ms at p95 on the local compose stack (SC-005 target: 50 ms).
 
 ## 034 — Purging expired records
 

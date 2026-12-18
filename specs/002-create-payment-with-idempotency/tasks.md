@@ -60,7 +60,7 @@
 - [X] T017 Extend test/secrets.e2e-spec.ts: after idempotent key creation, rotation and onboarding, no row of `idempotency_keys` contains the key value, its secret part or its hash; trace logs contain no stored response body (FR-016, FR-017)
 - [X] T018 [P] Add Bruno requests in bruno/payments/ (create with `{{$guid}}`-style idempotency key saved to a variable, replay with the same key asserting `Idempotent-Replayed`, list, read) 
 - [X] T019 [P] Record decisions in docs/decisions.md (PostgreSQL instead of Redis for idempotency, single-statement claim, polling wait, lock token and which errors release, payment key bound forever as second protection, fingerprint, only 2xx stored as text and secrets withheld as a IV deviation, purge job, BIGINT amounts with CHECK, technical bounds, known limit for 001 endpoints after a crash) and mark decision 027 resolved; update README (roadmap, payments quickstart, idempotency in the architecture) and specs/README.md
-- [ ] T020 Run quickstart.md against the compose stack (at most 90 requests per key per minute, the default rate limit) and the full gate; record SC-001 and SC-005 results (SC-005 measured in the e2e suite)
+- [X] T020 Run quickstart.md against the compose stack (at most 90 requests per key per minute, the default rate limit) and the full gate; record SC-001 and SC-005 results in quickstart.md (SC-005 measured on the compose stack)
 
 ## Dependencies & Execution Order
 
