@@ -1,0 +1,26 @@
+import type { FailureCode, PaymentStatus } from './payment.js';
+
+export type PaymentEventType =
+  'created' | 'authorized' | 'failed' | 'captured' | 'canceled';
+
+/** One entry of a payment's history (FR-011). Insert-only. */
+export interface PaymentEvent {
+  id: string;
+  paymentId: string;
+  type: PaymentEventType;
+  fromStatus: PaymentStatus | null;
+  toStatus: PaymentStatus;
+  failureCode: FailureCode | null;
+  occurredAt: Date;
+}
+
+export type NewPaymentEvent = Omit<PaymentEvent, 'id' | 'paymentId'>;
+
+/** The first entry of every payment. */
+export const createdEvent = (occurredAt: Date): NewPaymentEvent => ({
+  type: 'created',
+  fromStatus: null,
+  toStatus: 'pending',
+  failureCode: null,
+  occurredAt,
+});

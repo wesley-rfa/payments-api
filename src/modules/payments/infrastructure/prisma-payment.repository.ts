@@ -3,7 +3,12 @@ import type { Payment as PaymentRow } from '../../../generated/prisma/client.js'
 import { isUniqueViolation } from '../../../infrastructure/prisma/prisma-errors.js';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 import type { Currency } from '../domain/money.js';
-import type { Metadata, NewPayment, Payment } from '../domain/payment.js';
+import type {
+  FailureCode,
+  Metadata,
+  NewPayment,
+  Payment,
+} from '../domain/payment.js';
 import { PaymentRepository } from '../domain/ports.js';
 
 const IDEMPOTENCY_INDEX = 'payments_merchant_id_idempotency_key_key';
@@ -18,6 +23,13 @@ export const toPayment = (row: PaymentRow): Payment => ({
   description: row.description,
   metadata: row.metadata as Metadata,
   idempotencyKey: row.idempotencyKey,
+  paymentMethod: row.paymentMethod,
+  providerReference: row.providerReference,
+  failureCode: row.failureCode as FailureCode | null,
+  authorizedAt: row.authorizedAt,
+  capturedAt: row.capturedAt,
+  failedAt: row.failedAt,
+  canceledAt: row.canceledAt,
   createdAt: row.createdAt,
   updatedAt: row.updatedAt,
 });

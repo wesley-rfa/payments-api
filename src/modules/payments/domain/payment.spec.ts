@@ -1,6 +1,7 @@
 import { isCurrency, isValidAmount, MAX_AMOUNT, MINOR_UNITS } from './money.js';
 import {
   newPayment,
+  NOT_YET_PROCESSED,
   type Payment,
   type PaymentRequest,
   samePaymentRequest,
@@ -45,6 +46,7 @@ describe('payment', () => {
     description: null,
     metadata: { orderId: '1' },
     idempotencyKey: 'k',
+    ...NOT_YET_PROCESSED,
     createdAt: new Date(),
     updatedAt: new Date(),
   };

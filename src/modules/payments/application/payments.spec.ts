@@ -1,5 +1,9 @@
 import { decodeCursor } from '../../../shared/pagination/cursor.js';
-import type { NewPayment, Payment } from '../domain/payment.js';
+import {
+  NOT_YET_PROCESSED,
+  type NewPayment,
+  type Payment,
+} from '../domain/payment.js';
 import { PaymentRepository } from '../domain/ports.js';
 import { CreatePayment } from './create-payment.js';
 import { GetPayment } from './get-payment.js';
@@ -17,6 +21,7 @@ class MemoryPayments extends PaymentRepository {
     this.seq += 1;
     const created: Payment = {
       ...payment,
+      ...NOT_YET_PROCESSED,
       id: `00000000-0000-7000-8000-${String(this.seq).padStart(12, '0')}`,
       merchantId,
       idempotencyKey,

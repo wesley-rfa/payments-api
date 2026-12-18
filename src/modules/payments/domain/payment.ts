@@ -1,8 +1,11 @@
 import type { Currency } from './money.js';
 
-/** Feature 003 adds authorized, captured, failed, canceled and refunded. */
+/** The lifecycle of feature 003; `refunded` arrives with feature 006. */
 export type PaymentStatus =
   'pending' | 'authorized' | 'captured' | 'failed' | 'canceled';
+
+/** Why the provider declined an authorization. */
+export type FailureCode = 'card_declined' | 'insufficient_funds';
 
 export type Metadata = Record<string, string>;
 
@@ -15,9 +18,29 @@ export interface Payment {
   description: string | null;
   metadata: Metadata;
   idempotencyKey: string;
+  /** The payment method the provider recorded for the authorization attempt. */
+  paymentMethod: string | null;
+  /** The provider's id for the authorization (internal, never shown). */
+  providerReference: string | null;
+  failureCode: FailureCode | null;
+  authorizedAt: Date | null;
+  capturedAt: Date | null;
+  failedAt: Date | null;
+  canceledAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
+
+/** The lifecycle fields of a payment that has not reached the provider yet. */
+export const NOT_YET_PROCESSED = {
+  paymentMethod: null,
+  providerReference: null,
+  failureCode: null,
+  authorizedAt: null,
+  capturedAt: null,
+  failedAt: null,
+  canceledAt: null,
+} as const satisfies Partial<Payment>;
 
 /** What a merchant asks for; omitted fields are normalized by `newPayment`. */
 export interface PaymentRequest {
