@@ -31,7 +31,7 @@
 
 **Independent Test**: onboard, then call `/v1/merchants/me` with the returned key.
 
-- [ ] T011 [US1] Implement `OnboardMerchant` in src/modules/merchants/application/onboard-merchant.ts and `POST /v1/admin/merchants` in src/modules/merchants/http/admin-merchants.controller.ts (`@OperatorOnly()`, Zod schema per data-model.md `Merchant.name` and `Merchant.email`, response `{ merchant, apiKey }` per data-model.md "Response shapes"), with unit tests for the use case
+- [X] T011 [US1] Implement `OnboardMerchant` in src/modules/merchants/application/onboard-merchant.ts and `POST /v1/admin/merchants` in src/modules/merchants/http/admin-merchants.controller.ts (`@OperatorOnly()`, Zod schema per data-model.md `Merchant.name` and `Merchant.email`, response `{ merchant, apiKey }` per data-model.md "Response shapes"), with unit tests for the use case
 - [ ] T012 [US1] Add test/merchants.e2e-spec.ts: onboarding 201 (key matches the format and works), duplicate email in any letter case → 409 `MERCHANT_EMAIL_TAKEN`, missing/wrong operator key and merchant key → 401, invalid input → 400 listing every field, stored row has no secret value (only hash and hint)
 
 ## Phase 4: User Story 2 - Merchant authenticates every request (P1)
