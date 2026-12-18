@@ -1,0 +1,25 @@
+meta {
+  name: Create another API key
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/v1/api-keys
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+script:post-response {
+  bru.setVar("secondKey", res.body.key);
+  bru.setVar("secondKeyId", res.body.id);
+}
+
+assert {
+  res.status: eq 201
+  res.body.key: startsWith sk_test_
+}

@@ -1,0 +1,29 @@
+meta {
+  name: Rotate the first API key
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/v1/api-keys/{{apiKeyId}}/rotate
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{secondKey}}
+}
+
+script:post-response {
+  bru.setVar("apiKey", res.body.key);
+  bru.setVar("apiKeyId", res.body.id);
+}
+
+assert {
+  res.status: eq 201
+  res.body.key: startsWith sk_test_
+}
+
+docs {
+  The old key stops working at once; the replacement is in this response only.
+}

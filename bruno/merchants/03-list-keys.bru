@@ -1,0 +1,25 @@
+meta {
+  name: List API keys
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/v1/api-keys?limit=20
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.data.length: eq 1
+  res.body.nextCursor: isNull
+}
+
+docs {
+  Newest first. Pass `nextCursor` as `cursor` to read the next page. Keys show only a hint, never the secret.
+}
