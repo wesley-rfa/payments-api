@@ -1,0 +1,117 @@
+import { z } from 'zod';
+
+/** Treats an empty string as "not set", so `FOO=` behaves like a missing variable. */
+const blankToUndefined = (value: unknown) =>
+  typeof value === 'string' && value.trim() === '' ? undefined : value;
+
+const urlWithProtocol = (protocols: readonly string[]) =>
+  z
+    .string({
+      error: (issue) =>
+        issue.input === undefined ? 'is required' : 'must be text',
+    })
+    .refine(
+      (value) => {
+        try {
+          return protocols.includes(new URL(value).protocol);
+        } catch {
+          return false;
+        }
+      },
+      `must be a URL starting with ${protocols.map((p) => `${p}//`).join(' or ')}`,
+    );
+
+const intInRange = (min: number, max: number, fallback: number) =>
+  z.coerce
+    .number({ error: 'must be a number' })
+    .int('must be a whole number')
+    .min(min, `must be at least ${min}`)
+    .max(max, `must be at most ${max}`)
+    .default(fallback);
+
+const booleanString = z
+  .enum(['true', 'false'], { error: 'must be "true" or "false"' })
+  .default('false')
+  .transform((value) => value === 'true');
+
+/** Empty values count as missing; required schemas report "is required" for them. */
+const setting = <T extends z.ZodType>(schema: T) =>
+  z.preprocess(blankToUndefined, schema);
+
+export const envSchema = z
+  .object({
+    NODE_ENV: setting(
+      z
+        .enum(['development', 'test', 'production'], {
+          error: 'must be one of development, test, production',
+        })
+        .default('development'),
+    ),
+    PORT: setting(intInRange(1, 65_535, 3100)),
+    DATABASE_URL: setting(urlWithProtocol(['postgresql:', 'postgres:'])),
+    REDIS_URL: setting(urlWithProtocol(['redis:', 'rediss:'])),
+    RABBITMQ_URL: setting(urlWithProtocol(['amqp:', 'amqps:'])),
+    BODY_LIMIT_KB: setting(intInRange(1, 10_240, 100)),
+    SHUTDOWN_TIMEOUT_MS: setting(intInRange(1_000, 60_000, 10_000)),
+    READINESS_DRAIN_MS: setting(intInRange(0, 30_000, 1_000)),
+    LOG_LEVEL: setting(
+      z
+        .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace'], {
+          error: 'must be one of fatal, error, warn, info, debug, trace',
+        })
+        .default('info'),
+    ),
+    LOG_PRETTY: setting(booleanString),
+  })
+  .superRefine((env, ctx) => {
+    if (env.READINESS_DRAIN_MS >= env.SHUTDOWN_TIMEOUT_MS) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['READINESS_DRAIN_MS'],
+        message: 'must be lower than SHUTDOWN_TIMEOUT_MS',
+      });
+    }
+  });
+
+export type Env = z.infer<typeof envSchema>;
+
+/** Names of every setting the service reads; `.env.example` must list exactly these. */
+export const ENV_KEYS = Object.keys(envSchema.shape) as (keyof Env)[];
+
+/** Settings whose values must never appear in logs or error messages. */
+export const SECRET_ENV_KEYS: readonly (keyof Env)[] = [
+  'DATABASE_URL',
+  'REDIS_URL',
+  'RABBITMQ_URL',
+];
+
+export class ConfigValidationError extends Error {
+  constructor(readonly problems: readonly { name: string; reason: string }[]) {
+    super(
+      [
+        `Invalid configuration (${problems.length} problem${problems.length === 1 ? '' : 's'}):`,
+        ...problems.map(({ name, reason }) => `  - ${name}: ${reason}`),
+      ].join('\n'),
+    );
+    this.name = 'ConfigValidationError';
+  }
+}
+
+/**
+ * Validates the raw environment. Lists every invalid setting by name and reason
+ * and never echoes a value, so secrets cannot leak through startup errors.
+ */
+export function validateEnv(raw: Record<string, unknown>): Env {
+  const result = envSchema.safeParse(raw);
+  if (result.success) return result.data;
+
+  const problems = result.error.issues.map((issue) => ({
+    name: String(issue.path[0] ?? 'environment'),
+    reason: issue.message,
+  }));
+  const unique = problems.filter(
+    (problem, index) =>
+      problems.findIndex((p) => p.name === problem.name) === index,
+  );
+  throw new ConfigValidationError(unique);
+}
