@@ -28,6 +28,7 @@ export class RabbitMqConnection implements OnModuleInit, OnApplicationShutdown {
   private readonly logger = new Logger(RabbitMqConnection.name);
   private model?: RecoveringChannelModel;
   private connected = false;
+  private readonly connectedListeners = new Set<() => unknown>();
 
   constructor(
     private readonly config: AppConfigService,
@@ -42,6 +43,8 @@ export class RabbitMqConnection implements OnModuleInit, OnApplicationShutdown {
     this.model.on('connect', () => {
       this.connected = true;
       this.logger.log('RabbitMQ connected');
+      for (const listener of this.connectedListeners)
+        this.runListener(listener);
     });
     this.model.on('disconnect', (error: Error) => {
       this.connected = false;
@@ -60,6 +63,28 @@ export class RabbitMqConnection implements OnModuleInit, OnApplicationShutdown {
     return this.connected;
   }
 
+  /**
+   * Runs `listener` now if the broker is connected, and again after every
+   * reconnect (feature 004): channels do not survive a reconnect, so their
+   * owners reopen them here. Errors are logged, never thrown, so a failing
+   * setup cannot crash the process. Returns a function that unsubscribes.
+   */
+  onConnected(listener: () => unknown): () => void {
+    this.connectedListeners.add(listener);
+    if (this.connected) this.runListener(listener);
+    return () => this.connectedListeners.delete(listener);
+  }
+
+  private runListener(listener: () => unknown): void {
+    Promise.resolve()
+      .then(listener)
+      .catch((error: unknown) =>
+        this.logger.warn(
+          `RabbitMQ connect listener failed: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      );
+  }
+
   /** The recovering connection, for features that open channels (004, 005). */
   get channelModel(): RecoveringChannelModel {
     if (!this.model) throw new Error('RabbitMQ connection not initialized');
@@ -68,6 +93,7 @@ export class RabbitMqConnection implements OnModuleInit, OnApplicationShutdown {
 
   async onApplicationShutdown(): Promise<void> {
     this.connected = false;
+    this.connectedListeners.clear();
     await this.model?.close().catch(() => undefined);
   }
 }

@@ -1,20 +1,19 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { PrismaPg } from '@prisma/adapter-pg';
-import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { cp, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { promisify } from 'node:util';
-import { inject } from 'vitest';
-import { PrismaClient } from '../src/generated/prisma/client.js';
+import type { PrismaClient } from '../src/generated/prisma/client.js';
 import { PrismaService } from '../src/infrastructure/prisma/prisma.service.js';
 import { createTestApp } from './support/create-test-app.js';
+import {
+  clientFor,
+  createDatabase,
+  deployMigrations,
+  migrationFolders,
+} from './support/databases.js';
 
-const ROOT = join(import.meta.dirname, '..');
-const MIGRATIONS = join(ROOT, 'prisma', 'migrations');
 /** The last migration of feature 002: everything after it is applied on top of old rows. */
 const LAST_002_MIGRATION = '20261218140000_payments_and_idempotency';
+/** The last migration of feature 003. */
+const LAST_003_MIGRATION = '20261218200000_fake_provider_payment_index';
 
 describe('Database migrations (e2e)', () => {
   let app: NestExpressApplication;
@@ -30,16 +29,74 @@ describe('Database migrations (e2e)', () => {
     >`SELECT table_name FROM information_schema.tables
       WHERE table_schema = 'public'
         AND table_name IN ('merchants', 'api_keys', 'payments', 'idempotency_keys',
-                           'payment_events', 'fake_provider_operations')
+                           'payment_events', 'fake_provider_operations', 'outbox_events',
+                           'processed_events', 'payment_summary_entries')
       ORDER BY table_name`;
     expect(rows.map((r) => r.table_name)).toEqual([
       'api_keys',
       'fake_provider_operations',
       'idempotency_keys',
       'merchants',
+      'outbox_events',
       'payment_events',
+      'payment_summary_entries',
       'payments',
+      'processed_events',
     ]);
+  });
+
+  describe('outbox and summary constraints (feature 004)', () => {
+    const insertOutbox = async (fields: Record<string, unknown> = {}) => {
+      const prisma = app.get(PrismaService);
+      const merchant = await prisma.merchant.create({
+        data: { name: 'Outbox', email: `outbox-${randomUUID()}@example.test` },
+      });
+      const row = {
+        type: 'payment.created',
+        schema_version: 1,
+        sequence: 1,
+        attempts: 0,
+        ...fields,
+      };
+      return prisma.$executeRaw`
+        INSERT INTO outbox_events (id, type, schema_version, aggregate_type, aggregate_id,
+                                   merchant_id, sequence, payload, occurred_at, attempts)
+        VALUES (${randomUUID()}::uuid, ${row.type}, ${row.schema_version}::smallint, 'payment',
+                ${randomUUID()}::uuid, ${merchant.id}::uuid, ${row.sequence}::int, '{}'::jsonb,
+                now(), ${row.attempts}::int)`;
+    };
+
+    it('accepts a valid outbox row', async () => {
+      await expect(insertOutbox()).resolves.toBe(1);
+      await expect(
+        insertOutbox({ type: 'refund.partially_settled' }),
+      ).resolves.toBe(1);
+    });
+
+    it.each([
+      [{ type: 'Payment.Created' }, 'outbox_events_type_check'],
+      [{ type: 'created' }, 'outbox_events_type_check'],
+      [{ schema_version: 0 }, 'outbox_events_schema_version_check'],
+      [{ sequence: 0 }, 'outbox_events_sequence_check'],
+      [{ attempts: -1 }, 'outbox_events_attempts_check'],
+    ])('rejects the outbox row %o', async (fields, check) => {
+      await expect(insertOutbox(fields)).rejects.toThrow(new RegExp(check));
+    });
+
+    it.each([
+      [{ currency: 'JPY' }, 'payment_summary_entries_currency_check'],
+      [{ amount: 0 }, 'payment_summary_entries_amount_check'],
+      [{ sequence: 0 }, 'payment_summary_entries_sequence_check'],
+    ])('rejects the summary entry %o', async (fields, check) => {
+      const row = { currency: 'BRL', amount: 100, sequence: 1, ...fields };
+      await expect(
+        app.get(PrismaService).$executeRaw`
+          INSERT INTO payment_summary_entries
+            (payment_id, merchant_id, currency, amount, status, sequence, updated_at)
+          VALUES (${randomUUID()}::uuid, ${randomUUID()}::uuid, ${row.currency},
+                  ${row.amount}::bigint, 'pending', ${row.sequence}::int, now())`,
+      ).rejects.toThrow(new RegExp(check));
+    });
   });
 
   describe('payments constraints', () => {
@@ -169,69 +226,22 @@ describe('Database migrations (e2e)', () => {
   });
 
   describe('created-event backfill (research R9)', () => {
-    let dir: string;
     let databaseUrl: string;
     let client: PrismaClient;
 
-    /** Applies the migrations found in `folders` to `databaseUrl`. */
-    const deploy = async (folders: string[]) => {
-      await rm(join(dir, 'migrations'), { recursive: true, force: true });
-      for (const folder of folders) {
-        await cp(join(MIGRATIONS, folder), join(dir, 'migrations', folder), {
-          recursive: true,
-        });
-      }
-      await cp(
-        join(MIGRATIONS, 'migration_lock.toml'),
-        join(dir, 'migrations', 'migration_lock.toml'),
-      );
-      await promisify(execFile)(
-        join(ROOT, 'node_modules', '.bin', 'prisma'),
-        ['migrate', 'deploy', '--config', join(dir, 'prisma.config.mjs')],
-        {
-          cwd: ROOT,
-          env: { ...process.env, PRISMA_HIDE_UPDATE_MESSAGE: 'true' },
-        },
-      );
-    };
-
     beforeAll(async () => {
-      const name = `backfill_${randomUUID().replaceAll('-', '')}`;
-      await app.get(PrismaService).$executeRawUnsafe(`CREATE DATABASE ${name}`);
-      const url = new URL(inject('databaseUrl'));
-      url.pathname = `/${name}`;
-      databaseUrl = url.toString();
-      dir = await mkdtemp(join(tmpdir(), 'payments-migrations-'));
-      await cp(
-        join(ROOT, 'prisma', 'schema.prisma'),
-        join(dir, 'schema.prisma'),
-      );
-      await writeFile(
-        join(dir, 'prisma.config.mjs'),
-        `export default ${JSON.stringify({
-          schema: join(dir, 'schema.prisma'),
-          migrations: { path: join(dir, 'migrations') },
-          datasource: { url: databaseUrl },
-        })};\n`,
-      );
-      client = new PrismaClient({
-        adapter: new PrismaPg({ connectionString: databaseUrl }),
-      });
+      databaseUrl = await createDatabase('backfill');
+      client = clientFor(databaseUrl);
     }, 120_000);
-    afterAll(async () => {
-      await client?.$disconnect();
-      await rm(dir, { recursive: true, force: true });
-    });
+    afterAll(() => client?.$disconnect());
 
     it('gives every payment from before feature 003 exactly one created event', async () => {
-      const all = (await readdir(MIGRATIONS))
-        .filter((f) => /^\d{14}_/.test(f))
-        .sort();
+      const all = await migrationFolders();
       const upTo002 = all.slice(0, all.indexOf(LAST_002_MIGRATION) + 1);
       expect(upTo002.length).toBeGreaterThan(0);
       expect(all.length).toBeGreaterThan(upTo002.length);
 
-      await deploy(upTo002);
+      await deployMigrations(databaseUrl, upTo002);
       const merchantId = randomUUID();
       await client.$executeRaw`INSERT INTO merchants (id, name, email, updated_at)
         VALUES (${merchantId}::uuid, 'Old', ${`old-${merchantId}@example.test`}, now())`;
@@ -244,7 +254,7 @@ describe('Database migrations (e2e)', () => {
           VALUES (uuidv7(), ${merchantId}::uuid, 100, 'BRL', ${randomUUID()}, ${new Date(at)}, now())`;
       }
 
-      await deploy(all);
+      await deployMigrations(databaseUrl, all);
 
       const rows = await client.$queryRaw<
         {
@@ -253,9 +263,10 @@ describe('Database migrations (e2e)', () => {
           from_status: string | null;
           to_status: string;
           same_time: boolean;
+          sequence: number;
         }[]
       >`SELECT e.payment_id, e.type::text, e.from_status::text, e.to_status::text,
-               e.occurred_at = p.created_at AS same_time
+               e.occurred_at = p.created_at AS same_time, e.sequence
         FROM payment_events e JOIN payments p ON p.id = e.payment_id
         ORDER BY e.occurred_at`;
       expect(rows).toHaveLength(2);
@@ -266,8 +277,82 @@ describe('Database migrations (e2e)', () => {
           from_status: null,
           to_status: 'pending',
           same_time: true,
+          sequence: 1,
         });
       }
+    }, 120_000);
+  });
+
+  describe('history sequence backfill (feature 004, research R2)', () => {
+    let databaseUrl: string;
+    let client: PrismaClient;
+
+    beforeAll(async () => {
+      databaseUrl = await createDatabase('sequence');
+      client = clientFor(databaseUrl);
+    }, 120_000);
+    afterAll(() => client?.$disconnect());
+
+    it('numbers existing history 1..n per payment, created first', async () => {
+      const all = await migrationFolders();
+      const upTo003 = all.slice(0, all.indexOf(LAST_003_MIGRATION) + 1);
+      expect(all.length).toBeGreaterThan(upTo003.length);
+      await deployMigrations(databaseUrl, upTo003);
+
+      const merchantId = randomUUID();
+      await client.$executeRaw`INSERT INTO merchants (id, name, email, updated_at)
+        VALUES (${merchantId}::uuid, 'Old', ${`seq-${merchantId}@example.test`}, now())`;
+      const captured = randomUUID();
+      const pending = randomUUID();
+      const t = (iso: string) => new Date(`2026-03-01T00:00:0${iso}.000Z`);
+      await client.$executeRaw`INSERT INTO payments
+          (id, merchant_id, amount, currency, status, idempotency_key, payment_method,
+           provider_reference, authorized_at, captured_at, updated_at)
+        VALUES (${captured}::uuid, ${merchantId}::uuid, 100, 'BRL', 'captured', ${randomUUID()},
+                'pm_test_success', 'ref', ${t('1')}, ${t('2')}, now()),
+               (${pending}::uuid, ${merchantId}::uuid, 200, 'USD', 'pending', ${randomUUID()},
+                NULL, NULL, NULL, NULL, now())`;
+      // Ids inserted out of time order: the backfill must order by type and time.
+      const history: [string, string, string | null, string, string][] = [
+        [captured, 'captured', 'authorized', 'captured', '2'],
+        [captured, 'authorized', 'pending', 'authorized', '1'],
+        [captured, 'created', null, 'pending', '1'],
+        [pending, 'created', null, 'pending', '3'],
+      ];
+      for (const [paymentId, type, from, to, at] of history) {
+        await client.$executeRawUnsafe(
+          `INSERT INTO payment_events (id, payment_id, merchant_id, type, from_status, to_status, occurred_at)
+           VALUES (uuidv7(), $1::uuid, $2::uuid, $3::payment_event_type, $4::payment_status,
+                   $5::payment_status, $6)`,
+          paymentId,
+          merchantId,
+          type,
+          from,
+          to,
+          t(at),
+        );
+      }
+
+      await deployMigrations(databaseUrl, all);
+
+      const rows = await client.$queryRaw<
+        { payment_id: string; type: string; sequence: number }[]
+      >`SELECT payment_id, type::text, sequence FROM payment_events
+        ORDER BY payment_id, sequence`;
+      expect(
+        rows
+          .filter((r) => r.payment_id === captured)
+          .map((r) => [r.type, r.sequence]),
+      ).toEqual([
+        ['created', 1],
+        ['authorized', 2],
+        ['captured', 3],
+      ]);
+      expect(
+        rows
+          .filter((r) => r.payment_id === pending)
+          .map((r) => [r.type, r.sequence]),
+      ).toEqual([['created', 1]]);
     }, 120_000);
   });
 });

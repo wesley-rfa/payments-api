@@ -21,7 +21,7 @@ and every technical decision is recorded in plain language in [`docs/decisions.m
 | 001 | [Merchants and API keys](specs/001-merchants-and-api-keys/spec.md): hashed keys, rotation, rate limiting                                         | ✅ done |
 | 002 | [Create payment with idempotency keys](specs/002-create-payment-with-idempotency/spec.md): exactly once under retries, concurrency and crashes   | ✅ done |
 | 003 | [Payment state machine and fake provider](specs/003-payment-state-machine-and-fake-provider/spec.md): confirm, capture, cancel, history, outages | ✅ done |
-| 004 | Transactional outbox and domain events                                                                                                           | planned |
+| 004 | [Transactional outbox and domain events](specs/004-outbox-and-domain-events/spec.md): relay, idempotent consumers, retry and DLQ                 | ✅ done |
 | 005 | Merchant webhooks with HMAC signatures, retries and a dead-letter queue                                                                          | planned |
 | 006 | Full and partial refunds                                                                                                                         | planned |
 | 007 | Observability (OpenTelemetry, Prometheus) and OpenAPI                                                                                            | planned |
@@ -45,7 +45,7 @@ flowchart LR
     api -->|authorize · capture · void| provider["fake provider (own module and pool)"]
     provider -->|its own memory| pg
     api -->|ioredis · rate-limit counters| redis[("Redis 8")]
-    api -->|amqplib| mq[["RabbitMQ 4"]]
+    api -->|amqplib · outbox relay publishes, consumers read| mq[["RabbitMQ 4"]]
     orchestrator(["Orchestrator / Docker"]) -.->|/health/live · /health/ready| api
 ```
 
@@ -101,6 +101,38 @@ key, so trying again never authorizes or captures twice. Instead of card data th
 `pm_test_success`, `pm_test_declined`, `pm_test_insufficient_funds`, `pm_test_provider_unavailable`,
 `pm_test_flaky` or `pm_test_timeout`.
 
+Every payment change also writes a domain event (`payment.created`, `payment.authorized`, …) to an outbox table in
+the same transaction. A relay sends waiting events to RabbitMQ and marks them only after the broker confirms, so an
+event is never lost and never announces a change that was rolled back. Consumers record each event id in an inbox
+table in the same transaction as their effect, so duplicates count once:
+
+```mermaid
+sequenceDiagram
+    participant A as API
+    participant DB as PostgreSQL
+    participant R as Outbox relay
+    participant MQ as RabbitMQ
+    participant S as Summary consumer
+    A->>DB: BEGIN · update payment · history · outbox row · COMMIT
+    loop every 500 ms
+        R->>DB: claim waiting rows (lease, SKIP LOCKED)
+        R->>MQ: publish (mandatory, persistent)
+        MQ-->>R: confirm
+        R->>DB: mark published
+    end
+    MQ->>S: payment.captured
+    S->>DB: BEGIN · inbox insert (skip if seen) · upsert summary if newer · COMMIT
+    S->>MQ: ack
+    Note over S,MQ: on failure: retry queue with 1 s, 2 s, 4 s… then the dead-letter queue
+```
+
+The first consumer keeps `GET /v1/payment-summary`: count and amount of the merchant's payments per currency and
+status, a few seconds behind. Envelope and routing keys: [`payment-event.schema.json`](specs/004-outbox-and-domain-events/contracts/payment-event.schema.json).
+
+A message that keeps failing ends in `payments.summary.dlq` with `x-attempt` and `x-error` headers. After fixing the
+cause, move it back to `payments.summary` in the management UI (http://localhost:15673, queue → "Move messages");
+the inbox makes the redrive safe.
+
 Health checks live outside the version prefix:
 
 - `/health/live` never touches dependencies.
@@ -145,6 +177,9 @@ curl -s -X POST localhost:3100/v1/payments/$ID/confirm -H "authorization: Bearer
   -H 'content-type: application/json' -d '{"paymentMethod":"pm_test_success"}'
 curl -s -X POST localhost:3100/v1/payments/$ID/capture -H "authorization: Bearer $KEY"
 curl -s localhost:3100/v1/payments/$ID/events -H "authorization: Bearer $KEY"
+
+# The summary is built from events, a moment later
+sleep 1 && curl -s localhost:3100/v1/payment-summary -H "authorization: Bearer $KEY"
 ```
 
 The [Bruno](https://www.usebruno.com/) collection in [`bruno/`](bruno/) has ready-made requests. Open it in Bruno
@@ -222,10 +257,11 @@ src/
 ├── diagnostics/       test-only routes (absent in production)
 ├── modules/
 │   ├── merchants/     domain/ application/ infrastructure/ http/: merchants and API keys
-│   ├── payments/      domain/ application/ infrastructure/ http/: payments, state machine, history
+│   ├── payments/      domain/ application/ infrastructure/ http/: payments, state machine, history, domain events
+│   ├── payment-summary/ read model fed only by payment events (first consumer)
 │   └── fake-provider/ simulated payment provider with its own memory and pool (no real money)
-├── infrastructure/    prisma/, redis/, rabbitmq/ clients and health indicators
-├── shared/            auth (global guard), rate-limit, idempotency, pagination, errors, validation, i18n, logging, http
+├── infrastructure/    prisma/, redis/, rabbitmq/ clients; messaging/ (publisher, consumer base, topology); outbox/ (relay, purge)
+├── shared/            auth (global guard), rate-limit, idempotency, pagination, errors, validation, i18n, logging, http, context, events
 ├── i18n/              en and pt-BR message catalogs
 ├── app.setup.ts       HTTP pipeline shared by main.ts and the e2e tests
 ├── shutdown.ts        graceful shutdown

@@ -22,6 +22,11 @@ export function testEnv(
     // throttling each other. Rate-limit tests use their own Redis and limits.
     RATE_LIMIT_PER_MINUTE: '100000',
     AUTH_FAILURE_LIMIT_PER_MINUTE: '10000',
+    // The shared database and broker serve every test file at once: a relay or
+    // consumer here would publish or consume other files' events. Feature 004
+    // files turn them on against their own isolated stack.
+    OUTBOX_RELAY_ENABLED: 'false',
+    EVENT_CONSUMERS_ENABLED: 'false',
     ...overrides,
   };
 }

@@ -88,3 +88,17 @@ Product or ownership questions the agent must not decide alone. Add the answer a
 - **Question:** After a decline (`failed`), should the merchant be able to confirm the same payment again with another payment method, or must it create a new payment?
 - **Current behavior (003):** `failed` is final; the merchant creates a new payment.
 - **Status:** open
+
+## 15. Payment summary as a product feature
+
+- **Context:** Feature 004 adds `GET /v1/payment-summary` (count and amount per status and currency), built from events, to prove idempotent consumption.
+- **Question:** Do merchants want this as a product feature (with date ranges, time zones, refunds), or is it only a technical demonstration?
+- **Default until answered:** A simple, eventually consistent read model without date filters.
+- **Status:** open
+
+## 16. Long-term event history and rebuilding read models
+
+- **Context:** Published events are deleted after 7 days. Payments created before feature 004 have no events, so the summary counts each of them only after its next change (for example a capture), and never counts one that does not change again.
+- **Question:** Should events be kept longer (an events API, audits), and should read models be rebuildable from payment history?
+- **Default until answered:** 7-day technical retention; no retroactive events; no rebuild.
+- **Status:** open
