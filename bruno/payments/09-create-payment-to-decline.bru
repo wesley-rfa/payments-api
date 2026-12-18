@@ -1,0 +1,35 @@
+meta {
+  name: Create a payment to decline
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}/v1/payments
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+headers {
+  Idempotency-Key: {{declineKey}}
+}
+
+body:json {
+  { "amount": 2500, "currency": "BRL" }
+}
+
+script:pre-request {
+  bru.setVar("declineKey", `order-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+}
+
+script:post-response {
+  bru.setVar("declineId", res.body.id);
+}
+
+assert {
+  res.status: eq 201
+}

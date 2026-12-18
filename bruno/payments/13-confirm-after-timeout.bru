@@ -1,0 +1,29 @@
+meta {
+  name: Try the confirm again
+  type: http
+  seq: 13
+}
+
+post {
+  url: {{baseUrl}}/v1/payments/{{timeoutId}}/confirm
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+body:json {
+  { "paymentMethod": "pm_test_success" }
+}
+
+assert {
+  res.status: eq 200
+  res.body.status: eq authorized
+  res.body.paymentMethod: eq pm_test_timeout
+}
+
+docs {
+  The provider remembers the first attempt, so the retry gets that outcome: one authorization, never two.
+}

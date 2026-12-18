@@ -1,0 +1,29 @@
+meta {
+  name: Confirm the payment (authorize)
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/v1/payments/{{paymentId}}/confirm
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+body:json {
+  { "paymentMethod": "pm_test_success" }
+}
+
+assert {
+  res.status: eq 200
+  res.body.status: eq authorized
+  res.body.paymentMethod: eq pm_test_success
+}
+
+docs {
+  Only test tokens are accepted, never card data: pm_test_success, pm_test_declined, pm_test_insufficient_funds, pm_test_provider_unavailable, pm_test_flaky, pm_test_timeout. An Idempotency-Key header is optional here.
+}

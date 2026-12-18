@@ -53,7 +53,7 @@
 
 ## Phase 8: Polish & Cross-Cutting
 
-- [ ] T016 [P] Add Bruno requests in bruno/payments/ (confirm success and decline, capture, cancel, timeout then retry, events) and run the collection against the compose stack
+- [X] T016 [P] Add Bruno requests in bruno/payments/ (confirm success and decline, capture, cancel, timeout then retry, events) and run the collection against the compose stack
 - [ ] T017 Record decisions in docs/decisions.md (state machine table; row lock across the provider call and its cost; two connection pools; pool and lock waits answer 503; history in the same transaction and backfill; fake provider as a separate module with its own memory, cancel always voids, recorded payment method; consistency CHECKs in a second migration; retry transient errors only, never timeouts, within a request; Retry-After on Problem Details; CHECK instead of enums for codes); update README (roadmap 003, lifecycle diagram, quickstart lines, Bruno) and specs/README.md
 - [ ] T018 Run quickstart.md against the compose stack and the full gate; record SC-005 and the concurrent-capture result in quickstart.md; stop the stack
 

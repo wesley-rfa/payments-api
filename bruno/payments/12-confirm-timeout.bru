@@ -1,0 +1,29 @@
+meta {
+  name: Confirm while the provider is too slow
+  type: http
+  seq: 12
+}
+
+post {
+  url: {{baseUrl}}/v1/payments/{{timeoutId}}/confirm
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+body:json {
+  { "paymentMethod": "pm_test_timeout" }
+}
+
+assert {
+  res.status: eq 503
+  res.body.code: eq PROVIDER_UNAVAILABLE
+  res.headers['retry-after']: eq "1"
+}
+
+docs {
+  The provider recorded the authorization but answered too late. The payment stays pending; try again after Retry-After.
+}

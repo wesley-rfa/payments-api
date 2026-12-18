@@ -1,0 +1,29 @@
+meta {
+  name: Confirm with a declined card token
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{baseUrl}}/v1/payments/{{declineId}}/confirm
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+body:json {
+  { "paymentMethod": "pm_test_declined" }
+}
+
+assert {
+  res.status: eq 200
+  res.body.status: eq failed
+  res.body.failureCode: eq card_declined
+}
+
+docs {
+  A decline is a normal answer (200) with the payment in failed. A failed payment is final.
+}
