@@ -15,17 +15,17 @@ and every technical decision is recorded in plain language in [`docs/decisions.m
 
 ## Roadmap
 
-| #   | Feature                                                                                                | Status  |
-| --- | ------------------------------------------------------------------------------------------------------ | ------- |
-| 000 | [Project foundation](specs/000-project-foundation/spec.md): config, errors, i18n, health, shutdown, CI | ✅ done |
-| 001 | Merchants and API keys (hashed keys, rotation, rate limiting)                                          | planned |
-| 002 | Create payment with idempotency keys                                                                   | planned |
-| 003 | Payment state machine and fake provider                                                                | planned |
-| 004 | Transactional outbox and domain events                                                                 | planned |
-| 005 | Merchant webhooks with HMAC signatures, retries and a dead-letter queue                                | planned |
-| 006 | Full and partial refunds                                                                               | planned |
-| 007 | Observability (OpenTelemetry, Prometheus) and OpenAPI                                                  | planned |
-| 008 | Load testing (k6) and showcase                                                                         | planned |
+| #   | Feature                                                                                                  | Status  |
+| --- | -------------------------------------------------------------------------------------------------------- | ------- |
+| 000 | [Project foundation](specs/000-project-foundation/spec.md): config, errors, i18n, health, shutdown, CI   | ✅ done |
+| 001 | [Merchants and API keys](specs/001-merchants-and-api-keys/spec.md): hashed keys, rotation, rate limiting | ✅ done |
+| 002 | Create payment with idempotency keys                                                                     | planned |
+| 003 | Payment state machine and fake provider                                                                  | planned |
+| 004 | Transactional outbox and domain events                                                                   | planned |
+| 005 | Merchant webhooks with HMAC signatures, retries and a dead-letter queue                                  | planned |
+| 006 | Full and partial refunds                                                                                 | planned |
+| 007 | Observability (OpenTelemetry, Prometheus) and OpenAPI                                                    | planned |
+| 008 | Load testing (k6) and showcase                                                                           | planned |
 
 ## Architecture
 
@@ -35,17 +35,20 @@ flowchart LR
 
     subgraph api["payments-api · NestJS"]
         direction TB
-        pipeline["helmet → request id → JSON body limit"] --> routes["/v1 routes · /health/*"]
+        pipeline["helmet → request id → JSON body limit"] --> guards["auth guard → rate limit per key"]
+        guards --> routes["/v1 routes · /health/* (public)"]
         routes --> filter["Problem Details filter · en / pt-BR"]
     end
 
     api -->|Prisma 7| pg[("PostgreSQL 19")]
-    api -->|ioredis| redis[("Redis 8")]
+    api -->|ioredis · rate-limit counters| redis[("Redis 8")]
     api -->|amqplib| mq[["RabbitMQ 4"]]
     orchestrator(["Orchestrator / Docker"]) -.->|/health/live · /health/ready| api
 ```
 
-Business routes live under `/v1`. Health checks live outside the version prefix:
+Business routes live under `/v1` and need an API key (`Authorization: Bearer sk_test_…`), except where marked
+public. Keys are stored only as SHA-256 hashes and compared in constant time; each key may make
+`RATE_LIMIT_PER_MINUTE` requests per minute across all API instances. Health checks live outside the version prefix:
 
 - `/health/live` never touches dependencies.
 - `/health/ready` reports `database`, `cache` and `broker`, and answers `503` while one is down or while the service
@@ -63,6 +66,17 @@ cp .env.example .env
 docker compose up -d --build --wait     # api on http://localhost:3100
 curl -s localhost:3100/health/ready
 curl -s localhost:3100/v1/nope -H 'Accept-Language: pt-BR'
+```
+
+Onboard a merchant with the operator key from `.env`, then use the merchant's key. The key is shown only in this
+response:
+
+```bash
+OP=$(grep ^OPERATOR_API_KEY .env | cut -d= -f2)
+KEY=$(curl -s -X POST localhost:3100/v1/admin/merchants -H "authorization: Bearer $OP" \
+  -H 'content-type: application/json' -d '{"name":"Acme","email":"ops@acme.test"}' | jq -r .apiKey.key)
+curl -s localhost:3100/v1/merchants/me -H "authorization: Bearer $KEY"
+curl -s localhost:3100/v1/api-keys -H "authorization: Bearer $KEY"
 ```
 
 The [Bruno](https://www.usebruno.com/) collection in [`bruno/`](bruno/) has ready-made requests. Open it in Bruno
@@ -138,13 +152,16 @@ src/
 ├── config/            validated environment (Zod) and typed config service
 ├── health/            liveness and readiness
 ├── diagnostics/       test-only routes (absent in production)
+├── modules/
+│   └── merchants/     domain/ application/ infrastructure/ http/: merchants and API keys
 ├── infrastructure/    prisma/, redis/, rabbitmq/ clients and health indicators
-├── shared/            errors (Problem Details), validation, i18n, logging, http
+├── shared/            auth (global guard), rate-limit, pagination, errors, validation, i18n, logging, http
 ├── i18n/              en and pt-BR message catalogs
 ├── app.setup.ts       HTTP pipeline shared by main.ts and the e2e tests
 ├── shutdown.ts        graceful shutdown
 └── main.ts
 test/                  e2e suites (Testcontainers) and repository checks
+prisma/                schema and migrations
 specs/                 one folder per feature: spec, plan, tasks, contracts
 docs/                  decisions, error codes, open questions
 bruno/                 request collection
