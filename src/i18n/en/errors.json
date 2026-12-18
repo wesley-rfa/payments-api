@@ -55,6 +55,14 @@
     "title": "Request in progress",
     "detail": "A request with this idempotency key is still being processed. Retry in a moment to get its result."
   },
+  "PAYMENT_INVALID_TRANSITION": {
+    "title": "Invalid payment transition",
+    "detail": "A payment in status {currentStatus} does not allow the action {action}."
+  },
+  "PROVIDER_UNAVAILABLE": {
+    "title": "Payment provider unavailable",
+    "detail": "The payment provider did not answer. The payment was not changed; try again in a moment."
+  },
   "PAYLOAD_TOO_LARGE": {
     "title": "Payload too large",
     "detail": "The request body exceeds the limit of {limitKb} KB."

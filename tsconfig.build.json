@@ -3,13 +3,12 @@
   "compilerOptions": {
     "rootDir": "./src"
   },
-  "include": [
-    "src"
-  ],
+  "include": ["src"],
   "exclude": [
     "node_modules",
     "test",
     "dist",
-    "**/*spec.ts"
+    "**/*spec.ts",
+    "**/*.spec-helper.ts"
   ]
 }

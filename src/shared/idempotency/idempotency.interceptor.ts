@@ -1,3 +1,4 @@
+import { isBusyError } from '../../infrastructure/prisma/prisma-errors.js';
 import {
   type CallHandler,
   type ExecutionContext,
@@ -184,7 +185,8 @@ export class IdempotencyInterceptor implements NestInterceptor {
   }
 
   private async afterError(owned: Owned, error: unknown): Promise<void> {
-    if (!(error instanceof HttpException)) {
+    // A busy database rolled the work back, so the key can be released.
+    if (!(error instanceof HttpException) && !isBusyError(error)) {
       // The outcome is unknown (it may have committed): keep the key locked
       // until it goes stale instead of letting a retry run it again.
       this.logger.warn({

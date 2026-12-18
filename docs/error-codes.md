@@ -119,6 +119,18 @@ and never translated; `title`, `detail` and field `message`s follow the `Accept-
 - **Title (en):** Request in progress
 - **When:** A request with the same idempotency key is still running after this one waited 10 seconds for it. Comes with `Retry-After`.
 
+## PAYMENT_INVALID_TRANSITION
+
+- **Status:** 409
+- **Title (en):** Invalid payment transition
+- **When:** The action (`confirm`, `capture`, `cancel`) is not allowed from the payment's current status. The detail names both. Nothing changes.
+
+## PROVIDER_UNAVAILABLE
+
+- **Status:** 503
+- **Title (en):** Payment provider unavailable
+- **When:** The payment provider was unavailable on every attempt, or did not answer in time. The payment is unchanged; retry later (a repeated confirmation gets the outcome the provider recorded). Comes with `Retry-After`.
+
 ## PAYLOAD_TOO_LARGE
 
 - **Status:** 413
@@ -147,4 +159,4 @@ and never translated; `title`, `detail` and field `message`s follow the `Accept-
 
 - **Status:** 503
 - **Title (en):** Service unavailable
-- **When:** A dependency the request needs is unavailable.
+- **When:** A dependency the request needs is unavailable, or the request could not get a database connection or lock in time. Lock and connection waits come with `Retry-After`.

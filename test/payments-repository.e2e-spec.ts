@@ -1,7 +1,10 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { randomUUID } from 'node:crypto';
+import type { AppConfigService } from '../src/config/app-config.service.js';
 import { PrismaService } from '../src/infrastructure/prisma/prisma.service.js';
 import { newPayment } from '../src/modules/payments/domain/payment.js';
+import { transition } from '../src/modules/payments/domain/payment-state-machine.js';
+import { AppException } from '../src/shared/errors/app.exception.js';
 import { PrismaPaymentRepository } from '../src/modules/payments/infrastructure/prisma-payment.repository.js';
 import { createTestApp } from './support/create-test-app.js';
 import { uniqueEmail } from './support/merchants.js';
@@ -98,5 +101,180 @@ describe('Payment repository (e2e)', () => {
     expect(await payments.findById(merchantId, payment.id)).toEqual(payment);
     expect(await payments.findById(await merchant(), payment.id)).toBeNull();
     expect(await payments.findById(merchantId, randomUUID())).toBeNull();
+  });
+
+  it('writes the created event with the payment', async () => {
+    const merchantId = await merchant();
+    const { payment } = await payments.create(
+      merchantId,
+      randomUUID(),
+      request,
+    );
+    const events = await payments.listEvents(merchantId, payment.id, null, 10);
+    expect(events).toEqual([
+      expect.objectContaining({
+        paymentId: payment.id,
+        type: 'created',
+        fromStatus: null,
+        toStatus: 'pending',
+        occurredAt: payment.createdAt,
+      }),
+    ]);
+  });
+
+  describe('withLocked', () => {
+    const cancel = (now = new Date()) => ({
+      ...transition({ status: 'pending' }, { action: 'cancel' }, now),
+    });
+
+    it('applies a transition and its history entry together', async () => {
+      const merchantId = await merchant();
+      const { payment } = await payments.create(
+        merchantId,
+        randomUUID(),
+        request,
+      );
+      const updated = await payments.withLocked(
+        merchantId,
+        payment.id,
+        (locked) => locked!.apply(cancel()),
+      );
+      expect(updated).toMatchObject({
+        status: 'canceled',
+        canceledAt: expect.any(Date),
+      });
+      const events = await payments.listEvents(
+        merchantId,
+        payment.id,
+        null,
+        10,
+      );
+      expect(events!.map((e) => e.type)).toEqual(['created', 'canceled']);
+    });
+
+    it('rolls back both writes when the work fails after applying', async () => {
+      const merchantId = await merchant();
+      const { payment } = await payments.create(
+        merchantId,
+        randomUUID(),
+        request,
+      );
+      await expect(
+        payments.withLocked(merchantId, payment.id, async (locked) => {
+          await locked!.apply(cancel());
+          throw new Error('provider exploded');
+        }),
+      ).rejects.toThrow('provider exploded');
+      expect((await payments.findById(merchantId, payment.id))!.status).toBe(
+        'pending',
+      );
+      expect(
+        await payments.listEvents(merchantId, payment.id, null, 10),
+      ).toHaveLength(1);
+    });
+
+    it('gives null for another merchant’s payment and lists no events for it', async () => {
+      const owner = await merchant();
+      const other = await merchant();
+      const { payment } = await payments.create(owner, randomUUID(), request);
+      await expect(
+        payments.withLocked(other, payment.id, (locked) =>
+          Promise.resolve(locked),
+        ),
+      ).resolves.toBeNull();
+      expect(await payments.listEvents(other, payment.id, null, 10)).toBeNull();
+    });
+
+    it('serializes concurrent callers: the second sees the first one’s change', async () => {
+      const merchantId = await merchant();
+      const { payment } = await payments.create(
+        merchantId,
+        randomUUID(),
+        request,
+      );
+      const seen: string[] = [];
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const first = payments.withLocked(
+        merchantId,
+        payment.id,
+        async (locked) => {
+          seen.push(`first saw ${locked!.payment.status}`);
+          await gate;
+          return locked!.apply(cancel());
+        },
+      );
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const second = payments.withLocked(merchantId, payment.id, (locked) => {
+        seen.push(`second saw ${locked!.payment.status}`);
+        return Promise.resolve();
+      });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      release();
+      await Promise.all([first, second]);
+      expect(seen).toEqual(['first saw pending', 'second saw canceled']);
+    });
+
+    it('answers 503 with Retry-After when the row lock is held too long', async () => {
+      const merchantId = await merchant();
+      const { payment } = await payments.create(
+        merchantId,
+        randomUUID(),
+        request,
+      );
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const holder = payments.withLocked(merchantId, payment.id, () => gate);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const waiter = payments
+        .withLocked(merchantId, payment.id, () => Promise.resolve('got it'))
+        .catch((error: unknown) => error);
+      const error = await waiter;
+      release();
+      await holder;
+      expect(error).toBeInstanceOf(AppException);
+      expect(error).toMatchObject({
+        code: 'SERVICE_UNAVAILABLE',
+        retryAfterSeconds: 1,
+      });
+    }, 15_000);
+
+    it('answers 503, not 500, when the pool has no free connection', async () => {
+      const config = {
+        get: (key: string) =>
+          key === 'DATABASE_POOL_MAX' ? 2 : process.env[key],
+      } as unknown as AppConfigService;
+      const small = new PrismaService(config);
+      const repo = new PrismaPaymentRepository(small);
+      const merchantId = await merchant();
+      const ids = await Promise.all(
+        [1, 2, 3].map(
+          async () =>
+            (await payments.create(merchantId, randomUUID(), request)).payment
+              .id,
+        ),
+      );
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      try {
+        const holders = ids
+          .slice(0, 2)
+          .map((id) => repo.withLocked(merchantId, id, () => gate));
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        const error = await repo
+          .withLocked(merchantId, ids[2]!, () => Promise.resolve('got it'))
+          .catch((thrown: unknown) => thrown);
+        release();
+        await Promise.all(holders);
+        expect(error).toBeInstanceOf(AppException);
+        expect(error).toMatchObject({
+          code: 'SERVICE_UNAVAILABLE',
+          retryAfterSeconds: 1,
+        });
+      } finally {
+        release();
+        await small.$disconnect();
+      }
+    }, 15_000);
   });
 });

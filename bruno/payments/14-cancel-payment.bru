@@ -1,0 +1,24 @@
+meta {
+  name: Cancel the authorized payment
+  type: http
+  seq: 14
+}
+
+post {
+  url: {{baseUrl}}/v1/payments/{{timeoutId}}/cancel
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.status: eq canceled
+}
+
+docs {
+  Cancel works from pending or authorized and always releases the authorization at the provider.
+}

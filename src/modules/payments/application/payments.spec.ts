@@ -1,46 +1,8 @@
 import { decodeCursor } from '../../../shared/pagination/cursor.js';
-import type { NewPayment, Payment } from '../domain/payment.js';
-import { PaymentRepository } from '../domain/ports.js';
+import { MemoryPayments } from '../testing/memory-payments.spec-helper.js';
 import { CreatePayment } from './create-payment.js';
 import { GetPayment } from './get-payment.js';
 import { ListPayments } from './list-payments.js';
-
-class MemoryPayments extends PaymentRepository {
-  rows: Payment[] = [];
-  private seq = 0;
-
-  create(merchantId: string, idempotencyKey: string, payment: NewPayment) {
-    const existing = this.rows.find(
-      (p) => p.merchantId === merchantId && p.idempotencyKey === idempotencyKey,
-    );
-    if (existing) return Promise.resolve({ payment: existing, created: false });
-    this.seq += 1;
-    const created: Payment = {
-      ...payment,
-      id: `00000000-0000-7000-8000-${String(this.seq).padStart(12, '0')}`,
-      merchantId,
-      idempotencyKey,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
-    this.rows.push(created);
-    return Promise.resolve({ payment: created, created: true });
-  }
-  findById(merchantId: string, id: string) {
-    return Promise.resolve(
-      this.rows.find((p) => p.id === id && p.merchantId === merchantId) ?? null,
-    );
-  }
-  list(merchantId: string, beforeId: string | null, limit: number) {
-    return Promise.resolve(
-      this.rows
-        .filter((p) => p.merchantId === merchantId)
-        .filter((p) => beforeId === null || p.id < beforeId)
-        .sort((a, b) => (a.id < b.id ? 1 : -1))
-        .slice(0, limit),
-    );
-  }
-}
 
 describe('payments use cases', () => {
   let repo: MemoryPayments;

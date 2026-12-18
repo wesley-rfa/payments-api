@@ -70,3 +70,21 @@ Product or ownership questions the agent must not decide alone. Add the answer a
 - **Question:** Are these limits right for merchants: description up to 255 characters; metadata up to 20 keys, keys up to 40 and values up to 500 characters; replays remembered for 24 hours?
 - **Current behavior (002):** These are technical bounds chosen to keep rows small (decisions in `docs/decisions.md`), not business rules.
 - **Status:** open
+
+## 12. Partial capture
+
+- **Question:** Should a merchant be able to capture less than the authorized amount (for example when an item is out of stock), releasing the rest?
+- **Current behavior (003):** Capture always takes the full authorized amount.
+- **Status:** open
+
+## 13. Authorization expiry
+
+- **Question:** Should an authorization that is never captured expire (card networks usually release holds after about 7 days), and should the platform cancel it automatically?
+- **Current behavior (003):** An authorized payment stays `authorized` until the merchant captures or cancels it.
+- **Status:** open
+
+## 14. Retrying a failed payment
+
+- **Question:** After a decline (`failed`), should the merchant be able to confirm the same payment again with another payment method, or must it create a new payment?
+- **Current behavior (003):** `failed` is final; the merchant creates a new payment.
+- **Status:** open

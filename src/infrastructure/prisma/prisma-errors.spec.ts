@@ -1,5 +1,4 @@
-import { isBusyError } from './prisma-api-key.repository.js';
-import { isUniqueViolation } from '../../../infrastructure/prisma/prisma-errors.js';
+import { isBusyError, isUniqueViolation } from './prisma-errors.js';
 
 const adapterError = (code: string, cause: Record<string, unknown>) => ({
   code,
@@ -12,6 +11,16 @@ describe('isBusyError', () => {
     ['statement timeout', adapterError('P2010', { originalCode: '57014' })],
     ['transaction timeout', { code: 'P2028' }],
     ['pool timeout', { code: 'P2024' }],
+    [
+      'pool checkout timeout',
+      new Error('timeout exceeded when trying to connect'),
+    ],
+    [
+      'pool checkout timeout as a cause',
+      new Error('wrapped', {
+        cause: new Error('timeout exceeded when trying to connect'),
+      }),
+    ],
   ])('recognizes a %s', (_label, error) => {
     expect(isBusyError(error)).toBe(true);
   });

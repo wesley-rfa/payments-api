@@ -55,6 +55,14 @@
     "title": "Requisição em andamento",
     "detail": "Uma requisição com esta chave de idempotência ainda está sendo processada. Tente de novo em instantes para receber o resultado."
   },
+  "PAYMENT_INVALID_TRANSITION": {
+    "title": "Transição de pagamento inválida",
+    "detail": "Um pagamento com status {currentStatus} não permite a ação {action}."
+  },
+  "PROVIDER_UNAVAILABLE": {
+    "title": "Provedor de pagamento indisponível",
+    "detail": "O provedor de pagamento não respondeu. O pagamento não foi alterado; tente de novo em instantes."
+  },
   "PAYLOAD_TOO_LARGE": {
     "title": "Corpo da requisição muito grande",
     "detail": "O corpo da requisição excede o limite de {limitKb} KB."

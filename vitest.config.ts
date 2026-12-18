@@ -9,7 +9,12 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
-      exclude: ['src/generated/**', 'src/main.ts', 'src/**/*.spec.ts'],
+      exclude: [
+        'src/generated/**',
+        'src/main.ts',
+        'src/**/*.spec.ts',
+        'src/**/*.spec-helper.ts',
+      ],
       reporter: ['text-summary', 'json-summary', 'html'],
       thresholds: { lines: 80 },
     },

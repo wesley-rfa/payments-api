@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TEST_PAYMENT_METHODS } from '../../fake-provider/test-tokens.js';
 import { CURRENCIES, MAX_AMOUNT, MIN_AMOUNT } from '../domain/money.js';
 
 export const MAX_DESCRIPTION_LENGTH = 255;
@@ -54,3 +55,13 @@ export const createPaymentSchema = z.strictObject({
 export type CreatePaymentBody = z.infer<typeof createPaymentSchema>;
 
 export const paymentIdSchema = z.uuid();
+
+/**
+ * Only test tokens are accepted: never card numbers or other card data
+ * (constitution, no real card data).
+ */
+export const confirmPaymentSchema = z.strictObject({
+  paymentMethod: z.enum(TEST_PAYMENT_METHODS),
+});
+
+export type ConfirmPaymentBody = z.infer<typeof confirmPaymentSchema>;

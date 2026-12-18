@@ -1,0 +1,24 @@
+meta {
+  name: Capture the payment
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/v1/payments/{{paymentId}}/capture
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{apiKey}}
+}
+
+assert {
+  res.status: eq 200
+  res.body.status: eq captured
+}
+
+docs {
+  Captures the full authorized amount. Running it again answers 409 PAYMENT_INVALID_TRANSITION.
+}

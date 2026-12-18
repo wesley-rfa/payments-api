@@ -1,0 +1,160 @@
+openapi: 3.1.0
+info:
+  title: payments-api, feature 003 (design contract)
+  version: 0.3.0
+  description: Hand-written design contract; the generated document arrives in feature 007. Endpoints of features 001 and 002 are unchanged except that `Payment` gains the fields below.
+paths:
+  /v1/payments/{id}/confirm:
+    post:
+      summary: Confirm a pending payment with a test payment method
+      security: [{ apiKey: [] }]
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [paymentMethod]
+              properties:
+                paymentMethod: { $ref: '#/components/schemas/TestPaymentMethod' }
+      responses:
+        '200':
+          description: The payment, now `authorized` or `failed` (declines are a successful request)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '400': { description: VALIDATION_FAILED }
+        '401': { description: UNAUTHORIZED }
+        '404': { description: RESOURCE_NOT_FOUND (unknown id or another merchant's payment) }
+        '409': { description: 'PAYMENT_INVALID_TRANSITION (payment not pending) or IDEMPOTENCY_KEY_IN_PROGRESS' }
+        '422': { description: IDEMPOTENCY_KEY_MISMATCH }
+        '429': { description: TOO_MANY_REQUESTS }
+        '503':
+          description: 'PROVIDER_UNAVAILABLE (payment unchanged) or SERVICE_UNAVAILABLE (pool or lock wait exceeded)'
+          headers:
+            Retry-After: { schema: { type: integer, example: 1 } }
+  /v1/payments/{id}/capture:
+    post:
+      summary: Capture the full amount of an authorized payment
+      security: [{ apiKey: [] }]
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      responses:
+        '200':
+          description: The payment, now `captured`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '400': { description: VALIDATION_FAILED (path id or Idempotency-Key header) }
+        '401': { description: UNAUTHORIZED }
+        '404': { description: RESOURCE_NOT_FOUND }
+        '409': { description: 'PAYMENT_INVALID_TRANSITION or IDEMPOTENCY_KEY_IN_PROGRESS' }
+        '422': { description: IDEMPOTENCY_KEY_MISMATCH }
+        '429': { description: TOO_MANY_REQUESTS }
+        '503':
+          description: 'PROVIDER_UNAVAILABLE (payment stays authorized) or SERVICE_UNAVAILABLE (pool or lock wait exceeded)'
+          headers:
+            Retry-After: { schema: { type: integer, example: 1 } }
+  /v1/payments/{id}/cancel:
+    post:
+      summary: Cancel a pending or authorized payment; the provider voids any authorization it holds
+      security: [{ apiKey: [] }]
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+        - $ref: '#/components/parameters/IdempotencyKeyOptional'
+      responses:
+        '200':
+          description: The payment, now `canceled`
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Payment' }
+        '400': { description: VALIDATION_FAILED (path id or Idempotency-Key header) }
+        '401': { description: UNAUTHORIZED }
+        '404': { description: RESOURCE_NOT_FOUND }
+        '409': { description: 'PAYMENT_INVALID_TRANSITION or IDEMPOTENCY_KEY_IN_PROGRESS' }
+        '422': { description: IDEMPOTENCY_KEY_MISMATCH }
+        '429': { description: TOO_MANY_REQUESTS }
+        '503':
+          description: 'PROVIDER_UNAVAILABLE (void failed; payment unchanged) or SERVICE_UNAVAILABLE (pool or lock wait exceeded)'
+          headers:
+            Retry-After: { schema: { type: integer, example: 1 } }
+  /v1/payments/{id}/events:
+    get:
+      summary: The payment's history, oldest first
+      security: [{ apiKey: [] }]
+      parameters:
+        - $ref: '#/components/parameters/PaymentId'
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: One page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, nextCursor]
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/PaymentEvent' } }
+                  nextCursor: { type: [string, 'null'] }
+        '400': { description: VALIDATION_FAILED }
+        '401': { description: UNAUTHORIZED }
+        '404': { description: RESOURCE_NOT_FOUND }
+components:
+  securitySchemes:
+    apiKey: { type: http, scheme: bearer, description: 'Merchant API key (sk_test_…)' }
+  parameters:
+    PaymentId: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    IdempotencyKeyOptional:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: { type: string, minLength: 1, maxLength: 255, pattern: '^[\x20-\x7E]+$' }
+  schemas:
+    TestPaymentMethod:
+      type: string
+      enum:
+        - pm_test_success
+        - pm_test_declined
+        - pm_test_insufficient_funds
+        - pm_test_provider_unavailable
+        - pm_test_flaky
+        - pm_test_timeout
+    PaymentStatus:
+      type: string
+      enum: [pending, authorized, captured, failed, canceled]
+    Payment:
+      type: object
+      required: [id, amount, currency, status, description, metadata, paymentMethod, failureCode, authorizedAt, capturedAt, failedAt, canceledAt, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        amount: { type: integer, minimum: 1, maximum: 999999999999 }
+        currency: { type: string, enum: [BRL, USD, EUR] }
+        status: { $ref: '#/components/schemas/PaymentStatus' }
+        description: { type: [string, 'null'] }
+        metadata: { type: object, additionalProperties: { type: string } }
+        paymentMethod: { type: [string, 'null'], description: The payment method the provider recorded for the authorization attempt }
+        failureCode: { type: [string, 'null'], enum: [card_declined, insufficient_funds, null] }
+        authorizedAt: { type: [string, 'null'], format: date-time }
+        capturedAt: { type: [string, 'null'], format: date-time }
+        failedAt: { type: [string, 'null'], format: date-time }
+        canceledAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    PaymentEvent:
+      type: object
+      required: [id, type, fromStatus, toStatus, failureCode, occurredAt]
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [created, authorized, failed, captured, canceled] }
+        fromStatus: { oneOf: [{ $ref: '#/components/schemas/PaymentStatus' }, { type: 'null' }] }
+        toStatus: { $ref: '#/components/schemas/PaymentStatus' }
+        failureCode: { type: [string, 'null'] }
+        occurredAt: { type: string, format: date-time }
+    Problem:
+      description: RFC 9457 Problem Details, as in feature 000. PAYMENT_INVALID_TRANSITION adds `currentStatus` and `action` to the translated detail.

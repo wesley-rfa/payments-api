@@ -333,3 +333,82 @@ One entry per relevant decision: context, decision, alternatives, consequence. N
   - Technical bounds: description up to 255 characters; metadata up to 20 keys, keys of 1–40 characters, values up to 500 characters; replays kept 24 hours; waits of 10 seconds; stale locks after 60 seconds. These keep rows small and are not business rules (open questions 9 and 11).
 - **Alternatives:** `INTEGER` caps out near 21 million in two-decimal currencies. `NUMERIC` invites decimal arithmetic in JavaScript.
 - **Consequence:** Money is always an exact integer, from the API to the database.
+
+## 036 — The payment state machine lives in one domain file
+
+- **Context:** A payment moves `pending → authorized → captured`, or ends in `failed` or `canceled`. If any code could set `status`, sooner or later a bug would capture a canceled payment.
+- **Decision:** `src/modules/payments/domain/payment-state-machine.ts` holds the only table of allowed changes: `confirm` from `pending`, `capture` from `authorized`, `cancel` from `pending` or `authorized`. `transition()` checks the table and returns both the new fields and the history entry. Everything else is rejected with `409 PAYMENT_INVALID_TRANSITION`, and the message names the current status and the action. The file has no NestJS or Prisma imports, so its tests run in milliseconds and cover all 5 × 3 pairs.
+- **Alternatives:** A state machine library (XState) is far more than five states need. Checking the status in each use case spreads the rule over several files.
+- **Consequence:** One place to read and test. CHECK constraints in the database (decision 041) back it up.
+
+## 037 — A row lock is held while the provider is called
+
+- **Context:** Twenty captures of the same payment can arrive at once. Only one may reach the provider.
+- **Decision:** Each transition opens a transaction, takes `SELECT … FOR UPDATE` on the payment row (filtered by merchant), reads the current status, calls the provider, then updates the row and writes the history entry before committing. Concurrent requests wait for the lock and then see the new status, so they get `409`. The lock waits at most 3 seconds (`lock_timeout`), and the whole transaction at most 15 seconds.
+- **Alternatives:** Optimistic locking (a `version` column) lets every request call the provider first and lose only at the update: the provider would see twenty captures. A distributed lock in Redis adds a second system that can disagree with the database.
+- **Cost:** A database connection stays busy during the provider call (about 50 ms here; seconds with a slow real provider). That is why the pool size is a setting and why a full pool answers `503` (decision 039).
+- **Consequence:** Tested: 20 concurrent captures give one `200` and nineteen `409` in 20 of 20 runs, with exactly one capture at the provider.
+
+## 038 — The fake provider has its own connection pool
+
+- **Context:** While a transition holds a connection from the payments pool, the fake provider also needs to write to the database. With one shared pool, ten transitions on a pool of ten would each wait for an eleventh connection that never frees up: a deadlock.
+- **Decision:** The fake provider module creates its own Prisma client with its own small pool (5 connections). A real provider is a separate system anyway, and never shares our pool.
+- **Alternatives:** Keeping the provider's memory in RAM would lose it on restart, and then a retry after a timeout could authorize twice. A pool large enough to "never" run out only moves the limit.
+- **Consequence:** The payments pool can run out under load, but it can no longer deadlock.
+
+## 039 — Waits that run out answer 503, never 500
+
+- **Decision:** Four "the database is busy" errors become `503 SERVICE_UNAVAILABLE` with `Retry-After: 1`: Postgres `lock_timeout` (55P03) and `statement_timeout` (57014), Prisma's transaction timeouts (P2024, P2028), and node-postgres' "timeout exceeded when trying to connect" when no pooled connection frees up within 2 seconds. The check lives in `isBusyError`. The error filter applies it to every request, so the same `503` comes from authentication, the idempotency layer and plain reads, not only from transitions; the idempotency layer also releases the key, because a busy database rolled the work back.
+- **Why:** A `500` says "our bug"; this is load, and the client should simply try again a moment later.
+- **Consequence:** Tested with a pool of 4 and 16 simultaneous transitions (every answer is `200`, `409` or `503`), and with a pool of 2 held by transitions (an authenticated read and a keyed confirm both get `503`, and the same key works once the pool frees up).
+
+## 040 — History is written in the same transaction as the change
+
+- **Decision:** Every change of status inserts one row in `payment_events` (type, from, to, failure code, time) inside the transaction that changes the payment. Creating a payment also writes its `created` entry. Payments created before this feature got their `created` entry from the migration (backfill, using their `created_at`). `GET /v1/payments/:id/events` lists the history oldest first, with cursor pagination.
+- **Alternatives:** Writing history after the commit can lose entries on a crash. Database triggers hide the rule from the code.
+- **Consequence:** Replaying the history of any payment always gives its current status (tested for every payment in the history suite). This table is the base for the outbox in feature 004.
+
+## 041 — Consistency CHECKs in a second migration
+
+- **Decision:** The database also refuses impossible rows: a `failed` payment must have a `failure_code` and `failed_at` and other statuses must not; `authorized_at` exists exactly from `authorized` on; and so on. Failure codes and the provider's operation names are `CHECK (… IN (…))` on `VARCHAR`, not Postgres enums.
+- **Why a second migration:** The first adds the columns and backfills; the CHECKs come after, so a failure points to exactly one of the two steps.
+- **Why not enums:** Adding a value to a Postgres enum is awkward to roll back, and codes will grow (refunds in 006).
+- **Consequence:** Even a bug that skips the state machine cannot store a contradictory payment.
+
+## 042 — A fake provider that behaves like a real one
+
+- **Context:** The project must never use a real payment provider, but the interesting failures (timeouts, outages, retries) come from the provider.
+- **Decision:** `src/modules/fake-provider/` plays an external system:
+  - Its own table, `fake_provider_operations`, remembers every operation by an idempotency key `<paymentId>:<operation>`. Asking again with a known key returns the recorded answer and changes nothing.
+  - The merchant sends a test token instead of card data: `pm_test_success`, `pm_test_declined`, `pm_test_insufficient_funds`, `pm_test_provider_unavailable`, `pm_test_flaky` (fails once, then works) and `pm_test_timeout` (records the authorization at once but answers too late).
+  - The payment stores the payment method the provider recorded. After a timeout, a retry with another token gets the first attempt's result, as a real provider would.
+  - Cancel always calls `void`, even for a `pending` payment: an authorization whose answer timed out may exist at the provider, and the void releases it (or does nothing).
+  - It refuses impossible requests (capture after void, void after capture, authorize after void). The checks and the insert run under a per-payment advisory lock in its own transaction, so even a call the client already abandoned cannot slip in between. What happens when such a refusal reaches the API is decision 045.
+  - It looks operations up by payment through an index, because those lookups run while the payment row lock is held.
+- **Consequence:** Every scenario of a real integration can be tested without network access or credentials. Replacing it with a real provider means writing one adapter for the `PaymentProvider` port.
+
+## 043 — Retry only "unavailable" answers, never timeouts, inside the request
+
+- **Decision:** The provider client gives each call `PROVIDER_TIMEOUT_MS` (2 s by default). If the provider says it is unavailable, it retries up to `PROVIDER_MAX_RETRIES` (2) times, waiting 100 ms, then 200 ms. If the call times out, it does not retry: the outcome is unknown, the payment stays as it was, and the client gets `503 PROVIDER_UNAVAILABLE` with `Retry-After: 1`. The next request (from the client) asks the provider again with the same idempotency key and learns what really happened.
+- **Why not retry timeouts:** The provider may have done the work. Waiting again inside the request only makes the client wait longer, and the provider's idempotency already makes the next attempt safe.
+- **Startup check:** the settings are refused if the lock wait plus every attempt and backoff could exceed the 15-second transaction limit.
+- **Alternatives:** `@nestjs/resilience` (retries, timeouts, circuit breaker) is a good fit for a real provider; here the rules are small enough to read in one function, and the circuit breaker is left for later.
+- **Consequence:** The client never waits more than a few seconds, and never gets two authorizations.
+
+## 044 — Retry-After on Problem Details
+
+- **Decision:** `AppException` takes an optional `retryAfterSeconds`, and the error filter sends it as the `Retry-After` header. Used for `PROVIDER_UNAVAILABLE` and for every busy `SERVICE_UNAVAILABLE`.
+- **Consequence:** Clients and SDKs know when to try again without parsing the message.
+
+## 045 — After a timeout, the payment follows the provider
+
+- **Context:** A capture times out (`503`), but the provider did capture. The payment is still `authorized` here. If the merchant now cancels, the provider refuses the void ("already captured"). Without special handling that is a `500` on every try, and the payment shows the wrong status forever. The same happens the other way (a void that timed out, then a capture or a confirm).
+- **Decision:** The fake provider marks these refusals with what it already did (`captured` or `voided`). When the API gets one, it moves the payment to that state in the same transaction (with a history entry, as any change) and answers `409 PAYMENT_INVALID_TRANSITION` with the new status. A refusal that the state machine cannot follow (for example "already captured" for a `pending` payment) stays a `500` with an error log: then the systems really drifted.
+- **Alternatives:** Answering `409` without changing the payment leaves it wrong. Storing an "in doubt" marker and allowing only the same action until it is resolved is stricter, but needs one more table and a way out of the doubt. A background reconciliation job is what a real integration also needs; it can come later.
+- **Consequence:** The merchant sees the truth on the first request after the timeout, and no request can be stuck on `500`.
+
+## 046 — The shutdown watchdog outlasts a payment transition
+
+- **Decision:** `SHUTDOWN_TIMEOUT_MS` now defaults to 20 s, above the 15 s transaction limit, and Docker gets `stop_grace_period: 25s`. Lower values are still accepted (the shutdown test uses 1 s), so this is a default, not a startup check.
+- **Why:** Forcing exit in the middle of a transition, after the provider acted, would leave the payment behind the provider. Provider idempotency makes that recoverable, but there is no reason to cause it.
+- **Consequence:** A rolling deploy can take up to 20 s per instance in the worst case.

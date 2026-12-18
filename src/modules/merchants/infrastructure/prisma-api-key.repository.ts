@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../../generated/prisma/client.js';
+import { isBusyError } from '../../../infrastructure/prisma/prisma-errors.js';
 import { PrismaService } from '../../../infrastructure/prisma/prisma.service.js';
 import { AppException } from '../../../shared/errors/app.exception.js';
 import type { ApiKey, NewApiKey, StoredApiKey } from '../domain/api-key.js';
@@ -20,24 +21,6 @@ export const KEY_TRANSACTION_OPTIONS = {
   timeout: 10_000,
   lockTimeoutMs: 5_000,
 };
-
-/** Postgres lock_timeout, statement_timeout; Prisma transaction timeouts. */
-const BUSY_POSTGRES_CODES = new Set(['55P03', '57014']);
-const BUSY_PRISMA_CODES = new Set(['P2024', 'P2028']);
-
-/** True when the database gave up waiting (lock, statement or transaction). */
-export function isBusyError(error: unknown): boolean {
-  if (typeof error !== 'object' || error === null) return false;
-  const { code, meta } = error as {
-    code?: unknown;
-    meta?: { driverAdapterError?: { cause?: { originalCode?: unknown } } };
-  };
-  const pgCode = meta?.driverAdapterError?.cause?.originalCode;
-  return (
-    (typeof code === 'string' && BUSY_PRISMA_CODES.has(code)) ||
-    (typeof pgCode === 'string' && BUSY_POSTGRES_CODES.has(pgCode))
-  );
-}
 
 @Injectable()
 export class PrismaApiKeyRepository extends ApiKeyRepository {
@@ -84,14 +67,20 @@ export class PrismaApiKeyRepository extends ApiKeyRepository {
           await tx.$queryRaw`SELECT set_config('lock_timeout', ${`${lockTimeoutMs}ms`}, true)`;
           // Row lock on the parent: key changes of one merchant run one at a
           // time, so "at least one active key" is checked and kept atomically.
-          await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantId}::uuid FOR UPDATE`;
+          // NO KEY UPDATE: still exclusive between key changes, but it does
+          // not block the FOR KEY SHARE that payment history inserts take.
+          await tx.$queryRaw`SELECT id FROM merchants WHERE id = ${merchantId}::uuid FOR NO KEY UPDATE`;
           return work(scopedKeys(tx, merchantId));
         },
         { maxWait, timeout },
       );
     } catch (error) {
       if (isBusyError(error)) {
-        throw new AppException('SERVICE_UNAVAILABLE', {}, { cause: error });
+        throw new AppException(
+          'SERVICE_UNAVAILABLE',
+          {},
+          { cause: error, retryAfterSeconds: 1 },
+        );
       }
       throw error;
     }

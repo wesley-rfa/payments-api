@@ -15,17 +15,17 @@ and every technical decision is recorded in plain language in [`docs/decisions.m
 
 ## Roadmap
 
-| #   | Feature                                                                                                                                        | Status  |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| 000 | [Project foundation](specs/000-project-foundation/spec.md): config, errors, i18n, health, shutdown, CI                                         | ✅ done |
-| 001 | [Merchants and API keys](specs/001-merchants-and-api-keys/spec.md): hashed keys, rotation, rate limiting                                       | ✅ done |
-| 002 | [Create payment with idempotency keys](specs/002-create-payment-with-idempotency/spec.md): exactly once under retries, concurrency and crashes | ✅ done |
-| 003 | Payment state machine and fake provider                                                                                                        | planned |
-| 004 | Transactional outbox and domain events                                                                                                         | planned |
-| 005 | Merchant webhooks with HMAC signatures, retries and a dead-letter queue                                                                        | planned |
-| 006 | Full and partial refunds                                                                                                                       | planned |
-| 007 | Observability (OpenTelemetry, Prometheus) and OpenAPI                                                                                          | planned |
-| 008 | Load testing (k6) and showcase                                                                                                                 | planned |
+| #   | Feature                                                                                                                                          | Status  |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| 000 | [Project foundation](specs/000-project-foundation/spec.md): config, errors, i18n, health, shutdown, CI                                           | ✅ done |
+| 001 | [Merchants and API keys](specs/001-merchants-and-api-keys/spec.md): hashed keys, rotation, rate limiting                                         | ✅ done |
+| 002 | [Create payment with idempotency keys](specs/002-create-payment-with-idempotency/spec.md): exactly once under retries, concurrency and crashes   | ✅ done |
+| 003 | [Payment state machine and fake provider](specs/003-payment-state-machine-and-fake-provider/spec.md): confirm, capture, cancel, history, outages | ✅ done |
+| 004 | Transactional outbox and domain events                                                                                                           | planned |
+| 005 | Merchant webhooks with HMAC signatures, retries and a dead-letter queue                                                                          | planned |
+| 006 | Full and partial refunds                                                                                                                         | planned |
+| 007 | Observability (OpenTelemetry, Prometheus) and OpenAPI                                                                                            | planned |
+| 008 | Load testing (k6) and showcase                                                                                                                   | planned |
 
 ## Architecture
 
@@ -41,7 +41,9 @@ flowchart LR
         routes --> filter["Problem Details filter · en / pt-BR"]
     end
 
-    api -->|Prisma 7 · merchants, payments, idempotency records| pg[("PostgreSQL 19")]
+    api -->|Prisma 7 · merchants, payments, history, idempotency records| pg[("PostgreSQL 19")]
+    api -->|authorize · capture · void| provider["fake provider (own module and pool)"]
+    provider -->|its own memory| pg
     api -->|ioredis · rate-limit counters| redis[("Redis 8")]
     api -->|amqplib| mq[["RabbitMQ 4"]]
     orchestrator(["Orchestrator / Docker"]) -.->|/health/live · /health/ready| api
@@ -76,6 +78,28 @@ sequenceDiagram
         A-->>C: 422 IDEMPOTENCY_KEY_MISMATCH
     end
 ```
+
+A payment moves through a small state machine. Every change takes a row lock, calls the (simulated) provider,
+and writes the new status and a history entry in one transaction, so concurrent requests can never both succeed:
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending: POST /v1/payments
+    pending --> authorized: confirm (provider approves)
+    pending --> failed: confirm (provider declines)
+    pending --> canceled: cancel
+    authorized --> captured: capture
+    authorized --> canceled: cancel (void)
+    failed --> [*]
+    captured --> [*]
+    canceled --> [*]
+```
+
+Any other action answers `409 PAYMENT_INVALID_TRANSITION`. If the provider is down or too slow the payment does not
+change and the answer is `503 PROVIDER_UNAVAILABLE` with `Retry-After`; the provider remembers every operation by
+key, so trying again never authorizes or captures twice. Instead of card data the merchant sends a test token:
+`pm_test_success`, `pm_test_declined`, `pm_test_insufficient_funds`, `pm_test_provider_unavailable`,
+`pm_test_flaky` or `pm_test_timeout`.
 
 Health checks live outside the version prefix:
 
@@ -112,6 +136,15 @@ curl -si -X POST localhost:3100/v1/payments -H "authorization: Bearer $KEY" \
   -H 'content-type: application/json' -H 'idempotency-key: order-1001' \
   -d '{"amount":1050,"currency":"BRL","description":"Order 1001"}'
 curl -s localhost:3100/v1/payments -H "authorization: Bearer $KEY"
+
+# Authorize, capture and read the history of a payment
+ID=$(curl -s -X POST localhost:3100/v1/payments -H "authorization: Bearer $KEY" \
+  -H 'content-type: application/json' -H "idempotency-key: order-$RANDOM" \
+  -d '{"amount":2500,"currency":"BRL"}' | jq -r .id)
+curl -s -X POST localhost:3100/v1/payments/$ID/confirm -H "authorization: Bearer $KEY" \
+  -H 'content-type: application/json' -d '{"paymentMethod":"pm_test_success"}'
+curl -s -X POST localhost:3100/v1/payments/$ID/capture -H "authorization: Bearer $KEY"
+curl -s localhost:3100/v1/payments/$ID/events -H "authorization: Bearer $KEY"
 ```
 
 The [Bruno](https://www.usebruno.com/) collection in [`bruno/`](bruno/) has ready-made requests. Open it in Bruno
@@ -189,7 +222,8 @@ src/
 ├── diagnostics/       test-only routes (absent in production)
 ├── modules/
 │   ├── merchants/     domain/ application/ infrastructure/ http/: merchants and API keys
-│   └── payments/      domain/ application/ infrastructure/ http/: payments (pending, feature 002)
+│   ├── payments/      domain/ application/ infrastructure/ http/: payments, state machine, history
+│   └── fake-provider/ simulated payment provider with its own memory and pool (no real money)
 ├── infrastructure/    prisma/, redis/, rabbitmq/ clients and health indicators
 ├── shared/            auth (global guard), rate-limit, idempotency, pagination, errors, validation, i18n, logging, http
 ├── i18n/              en and pt-BR message catalogs

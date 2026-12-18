@@ -23,14 +23,70 @@ describe('validateEnv', () => {
       NODE_ENV: 'development',
       PORT: 3100,
       BODY_LIMIT_KB: 100,
-      SHUTDOWN_TIMEOUT_MS: 10_000,
+      SHUTDOWN_TIMEOUT_MS: 20_000,
       READINESS_DRAIN_MS: 1_000,
       LOG_LEVEL: 'info',
       LOG_PRETTY: false,
       RATE_LIMIT_PER_MINUTE: 100,
       AUTH_FAILURE_LIMIT_PER_MINUTE: 20,
       TRUST_PROXY: 0,
+      DATABASE_POOL_MAX: 10,
+      PROVIDER_TIMEOUT_MS: 2_000,
+      PROVIDER_MAX_RETRIES: 2,
+      FAKE_PROVIDER_LATENCY_MS: 50,
     });
+  });
+
+  it('keeps the provider time budget inside the transition transaction', () => {
+    expect(
+      validateEnv({
+        ...valid,
+        PROVIDER_TIMEOUT_MS: '3800',
+        PROVIDER_MAX_RETRIES: '2',
+      }),
+    ).toMatchObject({ PROVIDER_TIMEOUT_MS: 3_800 });
+    expect(
+      problemsOf({
+        ...valid,
+        PROVIDER_TIMEOUT_MS: '4000',
+        PROVIDER_MAX_RETRIES: '2',
+      }).problems,
+    ).toEqual([
+      {
+        name: 'PROVIDER_TIMEOUT_MS',
+        reason: expect.stringContaining('15000 ms'),
+      },
+    ]);
+    expect(
+      problemsOf({
+        ...valid,
+        PROVIDER_TIMEOUT_MS: '2000',
+        PROVIDER_MAX_RETRIES: '5',
+      }).problems,
+    ).toEqual([{ name: 'PROVIDER_TIMEOUT_MS', reason: expect.any(String) }]);
+  });
+
+  it('requires the simulated latency to be shorter than the provider time limit', () => {
+    expect(
+      problemsOf({ ...valid, FAKE_PROVIDER_LATENCY_MS: '2000' }).problems,
+    ).toEqual([
+      {
+        name: 'FAKE_PROVIDER_LATENCY_MS',
+        reason: 'must be lower than PROVIDER_TIMEOUT_MS',
+      },
+    ]);
+  });
+
+  it.each([
+    ['DATABASE_POOL_MAX', '1'],
+    ['DATABASE_POOL_MAX', '101'],
+    ['PROVIDER_TIMEOUT_MS', '99'],
+    ['PROVIDER_MAX_RETRIES', '6'],
+    ['FAKE_PROVIDER_LATENCY_MS', '-1'],
+  ])('bounds %s (rejects %s)', (name, value) => {
+    expect(
+      problemsOf({ ...valid, [name]: value }).problems.map((p) => p.name),
+    ).toContain(name);
   });
 
   it('coerces numeric and boolean strings', () => {
@@ -119,8 +175,8 @@ describe('validateEnv', () => {
   it('requires the readiness drain to be shorter than the shutdown timeout', () => {
     const { problems } = problemsOf({
       ...valid,
-      READINESS_DRAIN_MS: '5000',
-      SHUTDOWN_TIMEOUT_MS: '5000',
+      READINESS_DRAIN_MS: '20000',
+      SHUTDOWN_TIMEOUT_MS: '20000',
     });
     expect(problems).toEqual([
       {
@@ -134,8 +190,8 @@ describe('validateEnv', () => {
     const { problems } = problemsOf({
       ...valid,
       DATABASE_URL: undefined,
-      READINESS_DRAIN_MS: '20000',
-      SHUTDOWN_TIMEOUT_MS: '10000',
+      READINESS_DRAIN_MS: '25000',
+      SHUTDOWN_TIMEOUT_MS: '20000',
     });
     expect(problems.map((p) => p.name).sort()).toEqual([
       'DATABASE_URL',
@@ -145,6 +201,6 @@ describe('validateEnv', () => {
 
   it('exposes the full list of setting names', () => {
     expect(ENV_KEYS).toContain('DATABASE_URL');
-    expect(ENV_KEYS).toHaveLength(14);
+    expect(ENV_KEYS).toHaveLength(18);
   });
 });

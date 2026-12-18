@@ -34,6 +34,28 @@ const booleanString = z
   .default('false')
   .transform((value) => value === 'true');
 
+/**
+ * Time limits of a payment transition (feature 003): the row lock wait and the
+ * whole transaction, which also contains every provider attempt.
+ */
+export const TRANSITION_LOCK_TIMEOUT_MS = 3_000;
+export const TRANSITION_TRANSACTION_TIMEOUT_MS = 15_000;
+/** Pause before provider retry `n` (1-based): 100 ms, 200 ms, 400 ms… */
+export const providerBackoffMs = (retry: number) => 100 * 2 ** (retry - 1);
+
+/** Worst case spent on the provider in one transition: every attempt at the full limit. */
+export function providerBudgetMs(
+  timeoutMs: number,
+  maxRetries: number,
+): number {
+  let backoff = 0;
+  for (let retry = 1; retry <= maxRetries; retry += 1)
+    backoff += providerBackoffMs(retry);
+  return timeoutMs * (maxRetries + 1) + backoff;
+}
+
+const isNumber = (value: unknown): value is number => typeof value === 'number';
+
 /** Empty values count as missing; required schemas report "is required" for them. */
 const setting = <T extends z.ZodType>(schema: T) =>
   z.preprocess(blankToUndefined, schema);
@@ -52,7 +74,9 @@ export const envSchema = z
     REDIS_URL: setting(urlWithProtocol(['redis:', 'rediss:'])),
     RABBITMQ_URL: setting(urlWithProtocol(['amqp:', 'amqps:'])),
     BODY_LIMIT_KB: setting(intInRange(1, 10_240, 100)),
-    SHUTDOWN_TIMEOUT_MS: setting(intInRange(1_000, 60_000, 10_000)),
+    // Default above the 15 s transaction limit, so a shutdown does not cut a
+    // payment transition short (decision 046). Lower values stay allowed.
+    SHUTDOWN_TIMEOUT_MS: setting(intInRange(1_000, 60_000, 20_000)),
     READINESS_DRAIN_MS: setting(intInRange(0, 30_000, 1_000)),
     LOG_LEVEL: setting(
       z
@@ -73,6 +97,10 @@ export const envSchema = z
     RATE_LIMIT_PER_MINUTE: setting(intInRange(1, 100_000, 100)),
     AUTH_FAILURE_LIMIT_PER_MINUTE: setting(intInRange(1, 10_000, 20)),
     TRUST_PROXY: setting(intInRange(0, 10, 0)),
+    DATABASE_POOL_MAX: setting(intInRange(2, 100, 10)),
+    PROVIDER_TIMEOUT_MS: setting(intInRange(100, 30_000, 2_000)),
+    PROVIDER_MAX_RETRIES: setting(intInRange(0, 5, 2)),
+    FAKE_PROVIDER_LATENCY_MS: setting(intInRange(0, 5_000, 50)),
   })
   // `when` keeps this check running even if other settings are invalid, so every
   // problem is listed in one run.
@@ -84,6 +112,30 @@ export const envSchema = z
     {
       path: ['READINESS_DRAIN_MS'],
       message: 'must be lower than SHUTDOWN_TIMEOUT_MS',
+      when: () => true,
+    },
+  )
+  .refine(
+    (env) =>
+      !isNumber(env.PROVIDER_TIMEOUT_MS) ||
+      !isNumber(env.PROVIDER_MAX_RETRIES) ||
+      TRANSITION_LOCK_TIMEOUT_MS +
+        providerBudgetMs(env.PROVIDER_TIMEOUT_MS, env.PROVIDER_MAX_RETRIES) <
+        TRANSITION_TRANSACTION_TIMEOUT_MS,
+    {
+      path: ['PROVIDER_TIMEOUT_MS'],
+      message: `times (PROVIDER_MAX_RETRIES + 1), plus backoff and the ${TRANSITION_LOCK_TIMEOUT_MS} ms lock wait, must stay under ${TRANSITION_TRANSACTION_TIMEOUT_MS} ms`,
+      when: () => true,
+    },
+  )
+  .refine(
+    (env) =>
+      !isNumber(env.FAKE_PROVIDER_LATENCY_MS) ||
+      !isNumber(env.PROVIDER_TIMEOUT_MS) ||
+      env.FAKE_PROVIDER_LATENCY_MS < env.PROVIDER_TIMEOUT_MS,
+    {
+      path: ['FAKE_PROVIDER_LATENCY_MS'],
+      message: 'must be lower than PROVIDER_TIMEOUT_MS',
       when: () => true,
     },
   );
