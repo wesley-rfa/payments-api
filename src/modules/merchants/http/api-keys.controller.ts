@@ -9,6 +9,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { CurrentMerchant } from '../../../shared/auth/decorators.js';
+import { Idempotent } from '../../../shared/idempotency/idempotent.decorator.js';
 import type { MerchantPrincipal } from '../../../shared/auth/principal.js';
 import {
   type Page,
@@ -22,6 +23,7 @@ import {
   type CreatedApiKeyView,
   toApiKeyView,
   toCreatedApiKeyView,
+  withoutSecret,
 } from './views.js';
 
 /** The authenticated merchant's own API keys. */
@@ -45,6 +47,7 @@ export class ApiKeysController {
   @Post()
   @HttpCode(201)
   @Header('Cache-Control', 'no-store')
+  @Idempotent({ stored: withoutSecret })
   async create(
     @CurrentMerchant() caller: MerchantPrincipal,
   ): Promise<CreatedApiKeyView> {
@@ -55,6 +58,7 @@ export class ApiKeysController {
   @Post(':id/rotate')
   @HttpCode(201)
   @Header('Cache-Control', 'no-store')
+  @Idempotent({ stored: withoutSecret })
   async rotate(
     @CurrentMerchant() caller: MerchantPrincipal,
     @Param('id', { schema: apiKeyIdSchema }) id: string,
@@ -65,6 +69,7 @@ export class ApiKeysController {
 
   @Delete(':id')
   @HttpCode(204)
+  @Idempotent()
   async revoke(
     @CurrentMerchant() caller: MerchantPrincipal,
     @Param('id', { schema: apiKeyIdSchema }) id: string,

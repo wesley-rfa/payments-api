@@ -52,7 +52,7 @@
 **Goal**: optional `Idempotency-Key` on onboarding, create, rotate and revoke key.
 **Independent Test**: rotate twice with the same key → one replacement, second answer a replay with `key: null`.
 
-- [ ] T015 [US4] Add `@Idempotent({ stored: withoutSecret })` to `POST /v1/admin/merchants`, `POST /v1/api-keys`, `POST /v1/api-keys/:id/rotate` and `@Idempotent()` to `DELETE /v1/api-keys/:id` (src/modules/merchants/http/*.controller.ts); `withoutSecret` in src/modules/merchants/http/views.ts sets the API key `key` to `null` in both response shapes; unit tests for `withoutSecret`
+- [X] T015 [US4] Add `@Idempotent({ stored: withoutSecret })` to `POST /v1/admin/merchants`, `POST /v1/api-keys`, `POST /v1/api-keys/:id/rotate` and `@Idempotent()` to `DELETE /v1/api-keys/:id` (src/modules/merchants/http/*.controller.ts); `withoutSecret` in src/modules/merchants/http/views.ts sets the API key `key` to `null` in both response shapes; unit tests for `withoutSecret`
 - [ ] T016 [US4] Add test/merchants-idempotency.e2e-spec.ts: rotate twice with one key → second answer `Idempotent-Replayed: true`, same `id`/`hint`, `key: null`, exactly one replacement key in the list; create key twice → one new key; revoke twice → 204 both, second replayed; onboard twice as operator → one merchant, replay `apiKey.key: null`; the operator's key `K` and a merchant's key `K` do not collide; an invalid header (empty, 256 chars) on these endpoints → 400 on `headers.idempotency-key`; without the header everything behaves as in 001 (create twice → two keys)
 
 ## Phase 7: Polish & Cross-Cutting

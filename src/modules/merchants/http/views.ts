@@ -41,3 +41,18 @@ export const toCreatedApiKeyView = (
   key: ApiKey,
   value: string,
 ): CreatedApiKeyView => ({ ...toApiKeyView(key), key: value });
+
+/**
+ * The copy of a response stored for idempotent replays: the new key's secret
+ * is withheld (`key: null`), because only hashes of keys may be stored
+ * (constitution VI). Works on both shapes that carry a new key.
+ */
+export function withoutSecret(body: unknown): unknown {
+  if (typeof body !== 'object' || body === null) return body;
+  const record = body as Record<string, unknown>;
+  if ('key' in record) return { ...record, key: null };
+  if (typeof record.apiKey === 'object' && record.apiKey !== null) {
+    return { ...record, apiKey: { ...record.apiKey, key: null } };
+  }
+  return body;
+}
