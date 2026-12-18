@@ -4,6 +4,7 @@ import { WebhookEndpointRepository } from './domain/ports.js';
 import { WebhookEndpointsController } from './http/webhook-endpoints.controller.js';
 import { PrismaWebhookEndpointRepository } from './infrastructure/prisma-webhook-endpoint.repository.js';
 import { SecretBox } from './infrastructure/secret-box.js';
+import { WebhookDispatchConsumer } from './infrastructure/webhook-dispatch.consumer.js';
 
 /**
  * Merchant webhooks (feature 005): endpoints, signed deliveries and retries.
@@ -13,6 +14,7 @@ import { SecretBox } from './infrastructure/secret-box.js';
   controllers: [WebhookEndpointsController],
   providers: [
     SecretBox,
+    WebhookDispatchConsumer,
     ManageWebhookEndpoints,
     {
       provide: WebhookEndpointRepository,

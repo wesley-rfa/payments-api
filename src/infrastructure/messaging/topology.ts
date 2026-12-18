@@ -23,8 +23,15 @@ export const PAYMENT_SUMMARY_TOPOLOGY: ConsumerTopology = {
   patterns: ['payment.*'],
 };
 
+/** Turns payment events into webhook deliveries (feature 005). */
+export const WEBHOOK_DISPATCH_TOPOLOGY: ConsumerTopology = {
+  name: 'webhooks.dispatch',
+  patterns: ['payment.*'],
+};
+
 export const CONSUMERS: readonly ConsumerTopology[] = [
   PAYMENT_SUMMARY_TOPOLOGY,
+  WEBHOOK_DISPATCH_TOPOLOGY,
 ];
 
 /** Declares the exchange and every consumer's queues and bindings (idempotent). */
